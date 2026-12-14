@@ -1,0 +1,10 @@
+## Interface: 16001
+## Title: |cff66ddffGuild Chronicle|r
+## Notes: Keeps a history of your guild (joins, leaves, kicks, promotions, level-ups, notes, MOTD), a member activity view and a raid points (SP) loot tab. Opens beside the Guild & Communities window, or /gch.
+## Author: Kaeldrom
+## Version: 1.0.0
+## IconTexture: Interface\Icons\INV_Misc_Book_09
+## SavedVariables: GuildChronicleDB
+
+Core.lua
+UI.lua
