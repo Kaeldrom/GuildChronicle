@@ -1,6 +1,6 @@
 """Fetches your guild's professions, talents and stats from Blizzard's official WoW API for Guild Chronicle.
 
-    python tools/armoury.py setup     once: save your API key, fetch, and repeat every 30 minutes
+    python tools/armoury.py setup     once: save your API key, fetch, and repeat twice a day
     python tools/armoury.py           fetch now
     python tools/armoury.py stop      stop the repeating fetch
 
@@ -15,6 +15,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 KEY_FILE = os.path.expanduser("~/.config/guild-chronicle/battlenet.json")
 CACHE_FILE = os.path.expanduser("~/.config/guild-chronicle/cache.json")
 TASK = "Guild Chronicle Armoury"
+TIMES = ("08:00", "18:00")
 REFRESH = 6 * 3600          # look at everything again this often, even if the last login hasn't changed
 
 
@@ -248,9 +249,17 @@ def schedule():
         print("To repeat it, add this script to cron.")
         return
     exe = os.path.join(os.path.dirname(sys.executable), "pythonw.exe")
-    cmd = '"%s" "%s"' % (exe if os.path.exists(exe) else sys.executable, os.path.abspath(__file__))
-    r = subprocess.run(["schtasks", "/Create", "/F", "/TN", TASK, "/SC", "MINUTE", "/MO", "30", "/TR", cmd], capture_output=True, text=True)
-    print("It will now repeat every 30 minutes while you're signed in to Windows." if r.returncode == 0
+    exe = exe if os.path.exists(exe) else sys.executable
+    q = lambda v: "'" + v.replace("'", "''") + "'"
+    # PowerShell rather than schtasks, which can't catch up on a run missed while the PC was off
+    ps = ("$ErrorActionPreference='Stop'; Register-ScheduledTask -Force -TaskName %s"
+          " -Action (New-ScheduledTaskAction -Execute %s -Argument %s)"
+          " -Trigger %s"
+          " -Settings (New-ScheduledTaskSettingsSet -StartWhenAvailable -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries)"
+          " | Out-Null") % (q(TASK), q(exe), q('"%s"' % os.path.abspath(__file__)),
+                            ",".join("(New-ScheduledTaskTrigger -Daily -At %s)" % t for t in TIMES))
+    r = subprocess.run(["powershell", "-NoProfile", "-Command", ps], capture_output=True, text=True)
+    print("It will now repeat every day at %s, or as soon as it can if the PC was off." % " and ".join(TIMES) if r.returncode == 0
           else "Couldn't schedule it: " + r.stderr.strip())
 
 
