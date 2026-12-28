@@ -1,6 +1,11 @@
--- Guild Chronicle's page in the guild window: Dashboard, Activity, Members and Raid points.
+-- Guild Chronicle's pages in the guild window: Dashboard, Activity and Raid points behind its own side tab, and the
+-- member list in place of Blizzard's Roster.
 local GC = GuildChronicle
 local T = GuildTabs
+if not GC.PROFS then      -- updated while the game was running: it only notices new files after a restart
+    GC.Print("Guild Chronicle was updated. Please close the game completely and start it again.")
+    return
+end
 local UI = {}
 GC.UI = UI
 
@@ -10,7 +15,7 @@ local BLUE, ORANGE = T.BLUE, T.ORANGE
 UI.filter = "all"
 UI.search = ""
 UI.memberSort = "seen"
-UI.inactiveOnly = false
+UI.memberFilter = "all"
 UI.lootView = "drops"
 
 local text, button, editbox, solid, tooltip = T.Text, T.Button, T.EditBox, T.Solid, T.Tooltip
@@ -23,13 +28,12 @@ end
 local page = T.NewPage({
     name = "Guild Chronicle", frameName = "GuildChronicleFrame", order = 10,
     icon = "Interface\\Icons\\INV_Misc_Book_09",
-    tabs = { { "dash", "Dashboard" }, { "activity", "Activity" }, { "members", "Members" }, { "loot", "Raid SP" } },
+    tabs = { { "dash", "Dashboard" }, { "activity", "Activity" }, { "loot", "Raid SP" } },
     onShow = function() GC.RequestRoster(); GC.RequestEventLog() end,
     build = function(p)
         UI.tabs, UI.pages, UI.foot = p.tabs, p.pages, p.foot
         UI.BuildDash(p.pages.dash)
         UI.BuildActivity(p.pages.activity)
-        UI.BuildMembers(p.pages.members)
         UI.BuildLoot(p.pages.loot)
     end,
     refresh = function(p)
@@ -37,12 +41,39 @@ local page = T.NewPage({
         p:SetTabText("loot", "Raid " .. GC.S().label)
         if p.tab == "dash" then UI.RefreshDash(g)
         elseif p.tab == "activity" then UI.RefreshActivity(g)
-        elseif p.tab == "members" then UI.RefreshMembers(g)
         else UI.RefreshLoot(g) end
     end,
 })
 UI.page = page
-function UI.Refresh() page:Refresh() end
+
+local roster = T.NewPage({
+    name = "Roster", frameName = "GuildChronicleRosterFrame", order = 11, covers = "RosterTab",
+    tabs = { { "members", "Roster" } },
+    coverOff = function() return GC.S().blizzardRoster end,
+    backLabel = "Guild Chronicle roster", onBack = function() GC.S().blizzardRoster = nil end,
+    onShow = function() GC.RequestRoster() end,
+    build = function(p)
+        UI.rosterFoot = p.foot
+        UI.BuildMembers(p.pages.members)
+        local b = button(p.frame, "Blizzard's roster", 120, function() UI.BlizzardRoster() end)
+        b:SetPoint("BOTTOMLEFT", p.inset, "TOPLEFT", 4, 7)
+        tooltip(b, function(_, tt)
+            tt:AddLine("Blizzard's roster")
+            tt:AddLine("For promoting, removing, editing notes and guild control. A button there brings you back.", 1, 1, 1, true)
+        end)
+    end,
+    refresh = function() UI.RefreshMembers(GC.Guild()) end,
+})
+UI.roster = roster
+function UI.BlizzardRoster()
+    GC.S().blizzardRoster = true
+    T.Close()
+    -- Opened from the Dashboard, Blizzard's window is still on another tab: only a real click may switch it.
+    if T.host.RosterTab.displayMode ~= T.host.displayMode then GC.Print("Click the Roster tab to see Blizzard's roster.") end
+    T.Cover()
+end
+
+function UI.Refresh() page:Refresh(); roster:Refresh() end
 function UI.ShowTab(key) page:ShowTab(key) end
 
 local function searchBox(p)
@@ -66,7 +97,7 @@ function UI.BuildDash(p)
     -- headline numbers
     UI.tiles = {}
     local function goActivity() UI.filter = "members"; UI.search = ""; UI.ShowTab("activity") end
-    local function goMembers() UI.search = ""; UI.inactiveOnly = false; UI.ShowTab("members") end
+    local function goMembers() UI.search = ""; UI.memberFilter = "all"; roster:Open() end
     local defs = {
         { "members", "Members", goMembers, "Everyone in the guild right now. The change is joins minus departures in this period." },
         { "joined", "Joined", goActivity, "New members in this period." },
@@ -251,6 +282,7 @@ local ICON = {
     leave = "Spell_ChargeNegative", kick = "Spell_ChargeNegative", rename = "INV_Misc_Note_01",
     promote = "Spell_Holy_PowerInfusion", demote = "Spell_Shadow_AntiShadow", leader = "INV_Crown_01",
     level = "Spell_Holy_SurgeOfLight", note = "INV_Misc_Note_01", onote = "INV_Misc_Note_01", motd = "INV_Misc_Horn_01",
+    craft = "INV_Crown_01", craftoff = "INV_Misc_Note_01",
 }
 
 function UI.BuildActivity(p)
@@ -275,7 +307,8 @@ function UI.BuildActivity(p)
             tt:AddLine(GC.Stamp(e.t))
             tt:AddLine(GC.Describe(e), 1, 1, 1, true)
             if e.from and (e.k == "note" or e.k == "onote") then tt:AddLine("Was: \"" .. e.from .. "\"", 0.7, 0.7, 0.7, true) end
-            local src = { chat = "Seen live", log = "From the guild event log (time is approximate)", roster = "Spotted in the roster" }
+            local src = { chat = "Seen live", log = "From the guild event log (time is approximate)", roster = "Spotted in the roster",
+                          sync = "Shared by Guild Chronicle" }
             tt:AddLine(src[e.src] or "", 0.5, 0.5, 0.5)
         end)
         return r
@@ -334,34 +367,258 @@ function UI.RefreshActivity(g)
 end
 
 ---------------------------------------------------------------- members
-local SORTS = { { "name", "Name", 0, 160 }, { "level", "Level", 160, 54 }, { "rank", "Rank", 214, 120 },
-                { "seen", "Last seen", 334, 90 }, { false, "Note", 424, 164 } }
+-- sort key, heading, normal width, the row's text
+local COLS = { { "name", "Name", 126, "name" }, { "level", "Level", 46, "lvl" }, { "rank", "Rank", 84, "rank" },
+               { "prof", "Professions", 188, "prof" }, { "seen", "Last seen", 74, "seen" }, { false, "Note", 70, "note" } }
+local COLS_W, MIN_COL = 588, 30
+
+-- The saved widths, or the normal ones if there are none that fit.
+function UI.ColWidths()
+    local w, total, saved = {}, 0, GC.S().cols
+    for i, c in ipairs(COLS) do
+        w[i] = type(saved) == "table" and tonumber(saved[i]) or 0
+        if w[i] < MIN_COL then total = -1 break end
+        total = total + w[i]
+    end
+    if math.abs(total - COLS_W) > 0.5 then for i, c in ipairs(COLS) do w[i] = c[3] end end
+    return w
+end
+
+-- Column i becomes this wide and the ones after it move along, like a spreadsheet. The page can't grow, so Note takes
+-- up the slack; once it's at its smallest, the columns before it give way.
+function UI.ResizeCol(start, i, want)
+    local w, room = {}, 0
+    for n, v in ipairs(start) do w[n] = v; if n > i then room = room + v - MIN_COL end end
+    w[i] = math.floor(math.max(MIN_COL, math.min(start[i] + room, want)) + 0.5)
+    local extra = w[i] - start[i]
+    for n = #w, i + 1, -1 do
+        local new = math.max(MIN_COL, w[n] - extra)
+        extra = extra - (w[n] - new)
+        w[n] = new
+    end
+    return w
+end
+
+local function placeCells(r, w)
+    local x = 0
+    for i, c in ipairs(COLS) do
+        r[c[4]]:ClearAllPoints()
+        r[c[4]]:SetPoint("LEFT", r, "LEFT", x + 8, 0)
+        r[c[4]]:SetWidth(w[i] - 10)
+        x = x + w[i]
+    end
+end
+
+function UI.LayoutCols(w)
+    w = w or UI.ColWidths()
+    local x = 0
+    for i in ipairs(COLS) do
+        local h = UI.colHeads[i]
+        h:ClearAllPoints()
+        h:SetPoint("TOPLEFT", h:GetParent(), "TOPLEFT", x, 0)
+        h:SetWidth(w[i])
+        x = x + w[i]
+    end
+    for _, r in ipairs(UI.memberList.rows) do placeCells(r, w) end
+end
+
+local function saveCols(w) GC.S().cols = w; UI.LayoutCols() end
+
+-- As wide as the longest text in the column, counting everyone in the list and not just the rows on screen.
+function UI.FitCol(i)
+    local r, key, wide = UI.fitRow, COLS[i][4], UI.colHeads[i]:GetTextWidth() + 16
+    for _, m in ipairs(UI.memberList.data) do
+        UI.FillMember(r, m)
+        wide = math.max(wide, r[key]:GetUnboundedStringWidth() + 12)
+    end
+    r.member = nil
+    saveCols(UI.ResizeCol(UI.ColWidths(), i, math.ceil(wide)))
+end
+
+-- The strip on a column's right edge: drag to resize, double-click to fit, right-click for the normal widths.
+local function colEdge(p, i)
+    local e = CreateFrame("Button", nil, p)
+    e:SetSize(9, 19)
+    e:SetPoint("CENTER", UI.colHeads[i], "RIGHT", 0, 0)
+    e:SetFrameLevel(UI.colHeads[i]:GetFrameLevel() + 5)
+    e:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+    e.line = solid(e, "OVERLAY", 1, 0.82, 0, 0.9)
+    e.line:SetSize(2, 19)
+    e.line:SetPoint("CENTER", e, "CENTER", 0, 0)
+    e.line:Hide()
+    local function mouseX() return (GetCursorPosition()) / e:GetEffectiveScale() end
+    local function leave()
+        e.line:Hide()
+        if ResetCursor then ResetCursor() end
+        GameTooltip:Hide()
+    end
+    local function stop()
+        if not e.start then return end
+        e.start = nil
+        e:SetScript("OnUpdate", nil)
+        if e.now then GC.S().cols = e.now; e.now = nil end
+        if not e:IsMouseOver() then leave() end
+    end
+    e:SetScript("OnEnter", function()
+        e.line:Show()
+        if SetCursor then SetCursor("UI_RESIZE_CURSOR") end
+        if e.start then return end
+        GameTooltip:SetOwner(e, "ANCHOR_TOP")
+        GameTooltip:AddLine("Drag to resize")
+        GameTooltip:AddLine("Double-click to fit, right-click to reset all columns", 1, 1, 1)
+        GameTooltip:Show()
+    end)
+    e:SetScript("OnLeave", function() if not e.start then leave() end end)
+    e:SetScript("OnMouseDown", function(_, b)
+        if b ~= "LeftButton" then return end
+        GameTooltip:Hide()
+        e.start, e.from, e.now = UI.ColWidths(), mouseX(), nil
+        e:SetScript("OnUpdate", function()
+            if IsMouseButtonDown and not IsMouseButtonDown("LeftButton") then stop() return end
+            local d = mouseX() - e.from
+            if not e.now and math.abs(d) < 2 then return end      -- a click, not a drag
+            e.now = UI.ResizeCol(e.start, i, e.start[i] + d)
+            UI.LayoutCols(e.now)
+        end)
+    end)
+    e:SetScript("OnMouseUp", stop)
+    e:SetScript("OnHide", function() stop(); leave() end)
+    e:SetScript("OnClick", function(_, b) if b == "RightButton" then saveCols(nil) end end)
+    e:SetScript("OnDoubleClick", function(_, b) if b ~= "RightButton" then stop(); UI.FitCol(i) end end)
+    return e
+end
+
+local function icon(p) return "|TInterface\\Icons\\" .. p.icon .. ":14:14:0:0:64:64:5:59:5:59|t" end
+
+local function memberFilters()
+    local o = { { key = "all", label = "Everyone" }, { key = "away", label = "Away 14+ days" },
+                { key = "crafters", label = "Guild crafters" } }
+    for _, p in ipairs(GC.PROFS) do o[#o + 1] = { key = p.id, label = p.name } end
+    return o
+end
+
+-- Why someone's profession levels are missing: a few words for the column, a sentence for the tooltip.
+local function whyNoLevel(m)
+    if (tonumber(m.lvl) or 99) < 10 then
+        return "Below level 10", "The Armoury only lists characters from level 10, once they have logged out."
+    elseif GC.ArmouryTime(GC.Guild()) then
+        return "Not in Armoury yet", "Blizzard's Armoury doesn't list them yet, or their profile is private."
+    end
+    return "Level not known", "Levels come from the Armoury, or from guildmates who use Guild Chronicle."
+end
+
+-- "[icon] 300  [icon] Guild Engineer 300", with the title in gold.
+function UI.ProfText(m)
+    local parts, seen = {}, {}
+    local titled = {}
+    for _, p in ipairs(m.titles or {}) do titled[p.id] = p end
+    local short = #(m.titles or {}) > 1      -- no room for the numbers as well
+    local missing = false
+    for _, e in ipairs(m.profs and m.profs.list or {}) do
+        local p, t = GC.Prof(e.id), titled[e.id]
+        seen[e.id] = true
+        parts[#parts + 1] = icon(p) .. (t and (" |cffffd100" .. t.title .. "|r") or "")
+            .. ((e.r and not (t and short)) and (" " .. e.r) or "")
+        missing = missing or not e.r
+    end
+    for _, p in ipairs(m.titles or {}) do
+        if not seen[p.id] then parts[#parts + 1] = icon(p) .. " |cffffd100" .. p.title .. "|r" end
+    end
+    if missing then parts[#parts + 1] = "|cff888888" .. whyNoLevel(m) .. "|r" end
+    if #parts > 0 then return table.concat(parts, "  ") end
+    return m.profs and "|cff888888None|r" or "|cff888888None known|r"
+end
+
+local function profTip(tt, m)
+    local titled = {}
+    for _, p in ipairs(m.titles or {}) do
+        titled[p.id] = true
+        tt:AddLine(icon(p) .. " " .. p.title, 1, 0.82, 0)
+    end
+    local x = m.profs
+    if x then
+        local missing = false
+        local function lines(list)
+            for _, e in ipairs(list or {}) do
+                local p = GC.Prof(e.id)
+                tt:AddLine(icon(p) .. " " .. p.name .. (e.r and (" " .. e.r .. (e.m and ("/" .. e.m) or "")) or "")
+                    .. (e.s and (" - " .. e.s) or ""), 1, 1, 1)
+                missing = missing or not e.r
+            end
+        end
+        lines(x.list); lines(x.sec)
+        if missing then tt:AddLine("Level not known. " .. select(2, whyNoLevel(m)), 0.7, 0.7, 0.7, true) end
+        tt:AddLine("Professions from " .. GC.PROF_SRC[x.src] .. ", " .. GC.Ago(x.t), 0.5, 0.5, 0.5)
+    end
+    local a = GC.Armoury(GC.Guild(), m.id, m.name)
+    if a and (a.ilvl or a.spec or a.stats) then
+        tt:AddLine("Armoury", 1, 0.82, 0)
+        if a.ilvl then tt:AddLine("Item level " .. a.ilvl, 1, 1, 1) end
+        if a.spec then tt:AddLine("Talents: " .. a.spec, 1, 1, 1) end
+        for _, l in ipairs(a.stats or {}) do tt:AddLine(l, 1, 1, 1) end
+        tt:AddLine("As of " .. GC.Ago(a.t), 0.5, 0.5, 0.5)
+    end
+end
+
+-- Click a member: hand out or take back the guild's crafter titles.
+function UI.MemberMenu(owner, m)
+    if not MenuUtil then return end
+    MenuUtil.CreateContextMenu(owner, function(_, root)
+        root:CreateTitle(m.name)
+        if GC.Key(m.name) ~= GC.Key(GC.Me()) then
+            local tell = ChatFrameUtil and ChatFrameUtil.SendTell or ChatFrame_SendTell
+            if tell then root:CreateButton("Whisper", function() tell(m.name) end) end
+            if m.online and C_PartyInfo and C_PartyInfo.InviteUnit then
+                root:CreateButton("Invite to group", function() C_PartyInfo.InviteUnit(m.name) end)
+            end
+        end
+        root:CreateButton("Promote, notes, remove...", UI.BlizzardRoster)
+        if not GC.CanDesignate() then
+            root:CreateTitle("Only officers can choose the guild's crafters")
+            return
+        end
+        local g = GC.Guild()
+        local function add(to, p)
+            local id, holder = GC.Crafter(g, p.id)
+            local label = p.title
+            if holder and id ~= m.id then label = label .. " |cff888888(now " .. holder.name .. ")|r" end
+            to:CreateCheckbox(label, function() return (GC.Crafter(g, p.id)) == m.id end, function()
+                GC.Designate(p.id, (GC.Crafter(g, p.id)) ~= m.id and m.id or nil)
+            end)
+        end
+        local known = {}
+        for _, list in ipairs({ m.profs and m.profs.list or {}, m.profs and m.profs.sec or {} }) do
+            for _, e in ipairs(list) do known[e.id] = true end
+        end
+        for _, p in ipairs(m.titles or {}) do known[p.id] = true end
+        for _, p in ipairs(GC.PROFS) do if known[p.id] then add(root, p) end end
+        local more = root:CreateButton(next(known) and "Other professions" or "Make them")
+        for _, p in ipairs(GC.PROFS) do if not known[p.id] then add(more, p) end end
+    end)
+end
 
 function UI.BuildMembers(p)
     UI.searchM = searchBox(p)
-    local cbl = text(p.tools)
-    cbl:SetPoint("RIGHT", UI.searchM, "LEFT", -14, 0)
-    cbl:SetText("Away 14+ days")
-    local cb = CreateFrame("CheckButton", nil, p.tools, "UICheckButtonTemplate")
-    cb:SetSize(24, 24)
-    cb:SetPoint("RIGHT", cbl, "LEFT", -2, 0)
-    cb:SetScript("OnClick", function(self) UI.inactiveOnly = self:GetChecked() and true or false; UI.Refresh() end)
-    UI.inactiveCheck = cb
+    UI.memberDrop = dropdown(p.tools, 130, memberFilters, function() return UI.memberFilter end, function(k)
+        UI.memberFilter = k
+        if type(k) == "number" then UI.memberSort = "prof" end
+    end)
+    UI.memberDrop:SetPoint("RIGHT", UI.searchM, "LEFT", -12, 0)
 
-    UI.sortButtons = {}
-    for _, s in ipairs(SORTS) do
-        local k = s[1]
-        local b = header(p, s[3], 0, s[4], s[2], k and function() UI.memberSort = k; UI.Refresh() end)
+    UI.sortButtons, UI.colHeads, UI.colEdges = {}, {}, {}
+    for i, c in ipairs(COLS) do
+        local k = c[1]
+        local b = header(p, 0, 0, c[3], c[2], k and function() UI.memberSort = k; UI.Refresh() end)
+        UI.colHeads[i] = b
         if k then UI.sortButtons[k] = b end
     end
+    for i = 1, #COLS - 1 do UI.colEdges[i] = colEdge(p, i) end
 
-    UI.memberList = T.List(p, PAGE_W, 15, function(box)
+    local function build(box)
         local r = rowBase(box)
-        r.name = cell(r, 8, 148)
-        r.lvl = cell(r, 168, 36)
-        r.rank = cell(r, 222, 108)
-        r.seen = cell(r, 342, 80)
-        r.note = cell(r, 432, 152)
+        for _, c in ipairs(COLS) do r[c[4]] = cell(r, 0, 10) end      -- UI.LayoutCols puts them in place
+        r:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+        r:SetScript("OnClick", function(self) if self.member then UI.MemberMenu(self, self.member) end end)
         r.note:SetTextColor(0.7, 0.7, 0.7)
         tooltip(r, function(self, tt)
             local m = self.member
@@ -370,18 +627,22 @@ function UI.BuildMembers(p)
             tt:AddLine("Level " .. tostring(m.lvl or "?") .. " " .. GC.ClassName(m.class) .. ", " .. tostring(m.rank or ""), 1, 1, 1)
             if m.online then tt:AddLine("Online now" .. (m.zone and (" - " .. m.zone) or ""), 0.3, 1, 0.3)
             elseif m.seen then tt:AddLine("Last seen " .. GC.Ago(m.seen), 0.8, 0.8, 0.8) end
+            profTip(tt, m)
             local joined = m.joined or m.first
             tt:AddLine(joined and ("Joined " .. GC.Stamp(joined)) or "Joined before tracking started", 0.7, 0.7, 0.7)
             if m.note and m.note ~= "" then tt:AddLine("Note: " .. m.note, 1, 0.82, 0, true) end
             if m.onote and m.onote ~= "" then tt:AddLine("Officer: " .. m.onote, 0.73, 0.67, 1, true) end
+            if GC.CanDesignate() then tt:AddLine("Click to choose the guild's crafters", 0.3, 1, 0.3) end
         end)
         return r
-    end, function(r, m)
+    end
+    function UI.FillMember(r, m)
         r.member = m
         r.name:SetText(m.name)
         r.name:SetTextColor(GC.ClassColor(m.class))
         r.lvl:SetText(tostring(m.lvl or ""))
         r.rank:SetText(m.rank or "")
+        r.prof:SetText(UI.ProfText(m))
         r.note:SetText(m.note or "")
         if m.online then
             r.seen:SetText("|cff55ee55Online|r")
@@ -392,24 +653,65 @@ function UI.BuildMembers(p)
         else
             r.seen:SetText("|cff888888?|r")
         end
-    end, "Nobody matches.")
+    end
+    UI.memberList = T.List(p, PAGE_W, 15, build, UI.FillMember, "Nobody matches.")
     UI.memberList.box:SetPoint("TOPLEFT", p, "TOPLEFT", 0, -22)
+    UI.fitRow = build(p)      -- never shown, only for measuring
+    UI.fitRow:Hide()
+    UI.LayoutCols()
 end
 
+-- The roster rows are saved with the guild, so these are copies with the extras added.
 function UI.MemberData(g)
     local out = {}
     if not g or not g.roster then return out end
-    local t = GC.Now()
-    for _, m in pairs(g.roster) do
-        local away = (not m.online) and m.seen and (t - m.seen) >= 14 * 86400
-        local hay = ((m.name or "") .. " " .. (m.rank or "") .. " " .. (m.note or "") .. " " .. GC.ClassName(m.class)):lower()
-        if (not UI.inactiveOnly or away) and (UI.search == "" or hay:find(UI.search, 1, true)) then
+    local t, want = GC.Now(), UI.memberFilter
+    local titles = {}
+    for _, p in ipairs(GC.PROFS) do
+        local id = GC.Crafter(g, p.id)
+        if id then titles[id] = titles[id] or {}; table.insert(titles[id], p) end
+    end
+    for id, row in pairs(g.roster) do
+        local m = setmetatable({ id = id, titles = titles[id], profs = GC.ProfsOf(g, id, row.name) }, { __index = row })
+        local words, skill = {}, nil
+        for _, list in ipairs({ m.profs and m.profs.list or {}, m.profs and m.profs.sec or {} }) do
+            for _, e in ipairs(list) do
+                words[#words + 1] = GC.Prof(e.id).name .. " " .. (e.s or "")
+                if e.id == want then skill = e.r or 0 end
+            end
+        end
+        for _, p in ipairs(m.titles or {}) do
+            words[#words + 1] = p.title
+            if p.id == want then skill = 10000 end      -- the guild's own crafter comes first
+        end
+        m.skill = skill
+        local show
+        if want == "all" then show = true
+        elseif want == "away" then show = (not m.online) and m.seen and (t - m.seen) >= 14 * 86400
+        elseif want == "crafters" then show = m.titles ~= nil
+        else show = skill ~= nil end
+        local hay = ((m.name or "") .. " " .. (m.rank or "") .. " " .. (m.note or "") .. " " .. GC.ClassName(m.class)
+            .. " " .. table.concat(words, " ")):lower()
+        if show and (UI.search == "" or hay:find(UI.search, 1, true)) then
             m.joined = GC.JoinedAt(g, m.name)
             out[#out + 1] = m
         end
     end
+    local function first(m)
+        local e = m.profs and m.profs.list[1]
+        return e and GC.Prof(e.id).name or "~", e and e.r or 0
+    end
     local s = UI.memberSort
     table.sort(out, function(a, b)
+        if s == "prof" then
+            -- with a profession picked: best first; otherwise guild crafters, then by first profession
+            if (a.skill or -1) ~= (b.skill or -1) then return (a.skill or -1) > (b.skill or -1) end
+            if (a.titles ~= nil) ~= (b.titles ~= nil) then return a.titles ~= nil end
+            local an, ar = first(a)
+            local bn, br = first(b)
+            if an ~= bn then return an < bn end
+            if ar ~= br then return ar > br end
+        end
         if s == "rank" and (a.ri or 99) ~= (b.ri or 99) then return (a.ri or 99) < (b.ri or 99) end
         if s == "level" and (a.lvl or 0) ~= (b.lvl or 0) then return (a.lvl or 0) > (b.lvl or 0) end
         if s == "seen" then
@@ -426,11 +728,11 @@ function UI.RefreshMembers(g)
     for k, b in pairs(UI.sortButtons) do
         if k == UI.memberSort then b:LockHighlight() else b:UnlockHighlight() end
     end
-    UI.inactiveCheck:SetChecked(UI.inactiveOnly)
+    if UI.memberDrop.GenerateMenu then UI.memberDrop:GenerateMenu() end
     local data = UI.MemberData(g)
     UI.memberList:SetData(data)
     if not g or not g.roster then
-        UI.foot:SetText(g and "Waiting for the guild roster..." or "You are not in a guild.")
+        UI.rosterFoot:SetText(g and "Waiting for the guild roster..." or "You are not in a guild.")
         return
     end
     local total, online, away30 = 0, 0, 0
@@ -439,8 +741,10 @@ function UI.RefreshMembers(g)
         if m.online then online = online + 1 end
         if not m.online and m.seen and GC.Now() - m.seen >= 30 * 86400 then away30 = away30 + 1 end
     end
-    UI.foot:SetText(string.format("%s%d members  -  %d online  -  %d away 30+ days",
-        #data ~= total and ("Showing " .. #data .. " of ") or "", total, online, away30))
+    local at = GC.ArmouryTime(g)
+    UI.rosterFoot:SetText(string.format("%s%d members  -  %d online  -  %d away 30+ days%s",
+        #data ~= total and ("Showing " .. #data .. " of ") or "", total, online, away30,
+        at and ("  -  Armoury checked " .. GC.Ago(at)) or ""))
 end
 
 ---------------------------------------------------------------- raid points
@@ -634,6 +938,6 @@ end
 ---------------------------------------------------------------- /gch
 function UI.Open(tab)
     if not GC.GuildName() then GC.Print("You are not in a guild.") return end
-    local ok, why = page:OpenWindow(tab)
+    local ok, why = (tab == "members" and roster or page):OpenWindow(tab)
     if not ok then GC.Print(why) end
 end

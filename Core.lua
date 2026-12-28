@@ -1,7 +1,7 @@
 -- Guild Chronicle: guild history, member activity and a raid points (SP) ledger.
 local GC = {}
 GuildChronicle = GC
-GC.version = "2.1.0"
+GC.version = "2.2.0"
 
 GC.DEFAULTS = {
     levels = "milestones",   -- "milestones" (every 10 + max level) or "all"
@@ -224,6 +224,10 @@ function GC.Describe(e)
         return who .. "'s public note: \"" .. (e.to or "") .. "\""
     elseif k == "onote" then
         return who .. "'s officer note: \"" .. (e.to or "") .. "\""
+    elseif k == "craft" then
+        return who .. " was named " .. (e.to or "guild crafter") .. byText()
+    elseif k == "craftoff" then
+        return who .. " is no longer " .. (e.to or "guild crafter") .. byText()
     elseif k == "motd" then
         return "Message of the day: \"" .. (e.to or "") .. "\""
     end
@@ -822,6 +826,8 @@ SlashCmdList.GUILDCHRONICLE = function(msg)
     local S = GC.S()
     if cmd == "" or cmd == "show" then
         if GC.UI then GC.UI.Open() end
+    elseif cmd == "roster" or cmd == "members" then
+        if GC.UI then GC.UI.Open("members") end
     elseif cmd == "label" and rest ~= "" then
         S.label = rest:sub(1, 12); GC.Print("Points are now called " .. S.label .. ".")
         if GC.UI then GC.UI.Refresh() end
@@ -837,7 +843,7 @@ SlashCmdList.GUILDCHRONICLE = function(msg)
     elseif cmd == "scan" then
         GC.RequestRoster(); GC.RequestEventLog(); GC.Print("Checking the roster and guild log...")
     else
-        GC.Print("/gch - open | /gch label <name> | /gch quality <0-5> | /gch levels all|milestones | "
+        GC.Print("/gch - open | /gch roster | /gch label <name> | /gch quality <0-5> | /gch levels all|milestones | "
             .. "/gch summary on|off | /gch charges on|off | /gch scan")
     end
 end
