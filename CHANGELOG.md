@@ -3,6 +3,7 @@
 - **Members** has a **Professions** column. Hover over someone for skill levels, specialization and secondary skills. Search, sort or filter by profession to find who can make something.
 - **Guild crafters**: officers can click a member to name them Guild Engineer, Guild Alchemist and so on. Each title has one holder, shown in gold, and is shared with everyone in the guild who has the addon.
 - **Armoury** (optional): a small script on your PC fetches professions, talents, item level and stats from Blizzard's official API. Only one officer needs it: the results are passed on to every guildmate with the addon. See the README.
+- **Resizable columns** in Members: drag the edge of a heading, double-click it to fit the contents, or right-click it to reset. Your widths are remembered.
 - "Away 14+ days" moved into the new filter menu.
 
 Close the game completely before updating: it only notices new files after a restart.

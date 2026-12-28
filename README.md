@@ -4,7 +4,7 @@ A World of Warcraft: Forever addon that keeps a history of your guild. It adds o
 
 - **Dashboard**: members, joins, departures, levels gained, active members and average level, with charts by day, level and class. Pick a period: since you were last on, 24 hours, 7 days or 30 days. **Who levelled up** lists everyone who gained levels, with a one-click gz in guild chat for one person or everyone.
 - **Activity**: a searchable log of joins, leaves, kicks, promotions, demotions, level-ups, note changes and message-of-the-day changes.
-- **Members**: everyone in the guild, when they were last seen, and their professions, and filters for each profession and for people away 14 days or more. Officers can click someone to make them the **Guild Engineer**, **Guild Alchemist** and so on.
+- **Members**: everyone in the guild, when they were last seen, and their professions, and filters for each profession and for people away 14 days or more. Drag the column edges to resize them. Officers can click someone to make them the **Guild Engineer**, **Guild Alchemist** and so on.
 - **Raid SP**: a simple points ledger for raid loot. Award the raid, charge a drop to a player, apply decay, undo mistakes, announce standings and export as text.
 
 ## Good to know

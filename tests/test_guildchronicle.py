@@ -47,6 +47,13 @@ function Widget:RegisterEvent(e) self.events[e] = true end
 function Widget:LockHighlight() self.locked = true end
 function Widget:UnlockHighlight() self.locked = false end
 function Widget:Click() self.scripts.OnClick(self) end
+function Widget:GetParent() return self.parent end
+function Widget:GetFrameLevel() return 1 end
+function Widget:GetEffectiveScale() return 0.5 end
+function Widget:GetTextWidth() return #(self.text or "") * 6 end
+function Widget:GetUnboundedStringWidth() return #((self.text or ""):gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", ""):gsub("|T.-|t", "xx")) * 6 end
+CURSOR = 0
+function GetCursorPosition() return CURSOR, 0 end
 function CreateFrame(kind, name, parent, template)
   local f = setmetatable({ scripts = {}, hooks = {}, events = {}, kind = kind, name = name, parent = parent, template = template, shown = true }, Widget)
   if template == "RightSideTabTemplate" then f.Icon = CreateFrame("Texture", nil, f) end
@@ -512,6 +519,35 @@ msg("A;G2~1~%d~202:9:9:~~~" % ev("NOW + 99999"), "Bob"); msg("A;G2~x", "Bob"); m
 check("bad rows ignored", profs("G2", "Bob").list[1].r == 300 and ev("GuildChronicle.Guild().profs.NOBODY == nil"))
 ev("MYRANK = {'Officer', 1}; NOW = NOW + 100; WIRE = {}"); msg("H;%d" % ev("NOW - 185"), "Cid"); drain(12)
 check("newcomer gets only what they missed", [w[0][:5] for w in wire() if w[0][0] == "A"] == ["A;G3~"] and all(w[2] == "Cid" for w in wire()))
+
+# resizing columns
+widths = lambda: [int(v) for v in ev(UIX+"ColWidths()").values()]
+shown = lambda: [int(ev(UIX+"colHeads[%d].w" % i)) for i in range(1, 7)]
+def drag(i, dx):      # in page units; the cursor is in screen pixels, here at half scale
+    ev("CURSOR = 100; E = "+UIX+"colEdges[%d]; E.scripts.OnMouseDown(E, 'LeftButton')" % i)
+    ev("CURSOR = 100 + %f; E.scripts.OnUpdate(E)" % (dx * 0.5)); ev("E.scripts.OnMouseUp(E)")
+START = [126, 46, 84, 188, 74, 70]
+check("normal widths", widths() == START == shown())
+drag(1, 20)
+check("widening pushes the others along", widths() == [146, 46, 84, 188, 74, 50] == shown())
+check("text moves with its column", ev(UIX+"memberList.rows[1].lvl.points[1][4]") == 154 and ev(UIX+"memberList.rows[1].name.w") == 136 and ev("#"+UIX+"memberList.rows[1].lvl.points") == 1)
+drag(1, -30)
+check("narrowing gives the room back", widths() == [116, 46, 84, 188, 74, 80])
+drag(4, 9999)
+check("stops at the page edge", widths() == [116, 46, 84, 282, 30, 30])
+drag(1, -9999)
+check("never narrower than the minimum", widths()[0] == 30 and sum(widths()) == 588)
+ev("E = "+UIX+"colEdges[1]; E.scripts.OnClick(E, 'RightButton')")
+check("right-click resets", widths() == START == shown() and ev("GuildChronicle.S().cols == nil"))
+drag(2, 0.5)
+check("a plain click changes nothing", ev("GuildChronicle.S().cols == nil"))
+ev("E = "+UIX+"colEdges[1]; E.scripts.OnDoubleClick(E, 'LeftButton')")
+check("double-click fits the longest name", widths()[0] == len("Annie Oak") * 6 + 12 and sum(widths()) == 588)
+ev("E.scripts.OnMouseDown(E, 'LeftButton'); CURSOR = CURSOR + 20; E.scripts.OnUpdate(E); function IsMouseButtonDown() return false end; E.scripts.OnUpdate(E); IsMouseButtonDown = nil")
+check("letting go off the edge still ends the drag", ev("E.start == nil and E.scripts.OnUpdate == nil") and widths()[0] == 106)
+ev("GuildChronicle.S().cols = { 5, 'x' }")
+check("broken saved widths ignored", widths() == START)
+ev("GuildChronicle.S().cols = nil; "+UIX+"LayoutCols()")
 
 # the Armoury helper, against a pretend API
 sys.path.insert(0, os.path.join(ROOT, "tools")); import armoury, tempfile

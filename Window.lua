@@ -340,8 +340,126 @@ function UI.RefreshActivity(g)
 end
 
 ---------------------------------------------------------------- members
-local SORTS = { { "name", "Name", 0, 126 }, { "level", "Level", 126, 46 }, { "rank", "Rank", 172, 84 },
-                { "prof", "Professions", 256, 188 }, { "seen", "Last seen", 444, 74 }, { false, "Note", 518, 70 } }
+-- sort key, heading, normal width, the row's text
+local COLS = { { "name", "Name", 126, "name" }, { "level", "Level", 46, "lvl" }, { "rank", "Rank", 84, "rank" },
+               { "prof", "Professions", 188, "prof" }, { "seen", "Last seen", 74, "seen" }, { false, "Note", 70, "note" } }
+local COLS_W, MIN_COL = 588, 30
+
+-- The saved widths, or the normal ones if there are none that fit.
+function UI.ColWidths()
+    local w, total, saved = {}, 0, GC.S().cols
+    for i, c in ipairs(COLS) do
+        w[i] = type(saved) == "table" and tonumber(saved[i]) or 0
+        if w[i] < MIN_COL then total = -1 break end
+        total = total + w[i]
+    end
+    if math.abs(total - COLS_W) > 0.5 then for i, c in ipairs(COLS) do w[i] = c[3] end end
+    return w
+end
+
+-- Column i becomes this wide and the ones after it move along, like a spreadsheet. The page can't grow, so Note takes
+-- up the slack; once it's at its smallest, the columns before it give way.
+function UI.ResizeCol(start, i, want)
+    local w, room = {}, 0
+    for n, v in ipairs(start) do w[n] = v; if n > i then room = room + v - MIN_COL end end
+    w[i] = math.floor(math.max(MIN_COL, math.min(start[i] + room, want)) + 0.5)
+    local extra = w[i] - start[i]
+    for n = #w, i + 1, -1 do
+        local new = math.max(MIN_COL, w[n] - extra)
+        extra = extra - (w[n] - new)
+        w[n] = new
+    end
+    return w
+end
+
+local function placeCells(r, w)
+    local x = 0
+    for i, c in ipairs(COLS) do
+        r[c[4]]:ClearAllPoints()
+        r[c[4]]:SetPoint("LEFT", r, "LEFT", x + 8, 0)
+        r[c[4]]:SetWidth(w[i] - 10)
+        x = x + w[i]
+    end
+end
+
+function UI.LayoutCols(w)
+    w = w or UI.ColWidths()
+    local x = 0
+    for i in ipairs(COLS) do
+        local h = UI.colHeads[i]
+        h:ClearAllPoints()
+        h:SetPoint("TOPLEFT", h:GetParent(), "TOPLEFT", x, 0)
+        h:SetWidth(w[i])
+        x = x + w[i]
+    end
+    for _, r in ipairs(UI.memberList.rows) do placeCells(r, w) end
+end
+
+local function saveCols(w) GC.S().cols = w; UI.LayoutCols() end
+
+-- As wide as the longest text in the column, counting everyone in the list and not just the rows on screen.
+function UI.FitCol(i)
+    local r, key, wide = UI.fitRow, COLS[i][4], UI.colHeads[i]:GetTextWidth() + 16
+    for _, m in ipairs(UI.memberList.data) do
+        UI.FillMember(r, m)
+        wide = math.max(wide, r[key]:GetUnboundedStringWidth() + 12)
+    end
+    r.member = nil
+    saveCols(UI.ResizeCol(UI.ColWidths(), i, math.ceil(wide)))
+end
+
+-- The strip on a column's right edge: drag to resize, double-click to fit, right-click for the normal widths.
+local function colEdge(p, i)
+    local e = CreateFrame("Button", nil, p)
+    e:SetSize(9, 19)
+    e:SetPoint("CENTER", UI.colHeads[i], "RIGHT", 0, 0)
+    e:SetFrameLevel(UI.colHeads[i]:GetFrameLevel() + 5)
+    e:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+    e.line = solid(e, "OVERLAY", 1, 0.82, 0, 0.9)
+    e.line:SetSize(2, 19)
+    e.line:SetPoint("CENTER", e, "CENTER", 0, 0)
+    e.line:Hide()
+    local function mouseX() return (GetCursorPosition()) / e:GetEffectiveScale() end
+    local function leave()
+        e.line:Hide()
+        if ResetCursor then ResetCursor() end
+        GameTooltip:Hide()
+    end
+    local function stop()
+        if not e.start then return end
+        e.start = nil
+        e:SetScript("OnUpdate", nil)
+        if e.now then GC.S().cols = e.now; e.now = nil end
+        if not e:IsMouseOver() then leave() end
+    end
+    e:SetScript("OnEnter", function()
+        e.line:Show()
+        if SetCursor then SetCursor("UI_RESIZE_CURSOR") end
+        if e.start then return end
+        GameTooltip:SetOwner(e, "ANCHOR_TOP")
+        GameTooltip:AddLine("Drag to resize")
+        GameTooltip:AddLine("Double-click to fit, right-click to reset all columns", 1, 1, 1)
+        GameTooltip:Show()
+    end)
+    e:SetScript("OnLeave", function() if not e.start then leave() end end)
+    e:SetScript("OnMouseDown", function(_, b)
+        if b ~= "LeftButton" then return end
+        GameTooltip:Hide()
+        e.start, e.from, e.now = UI.ColWidths(), mouseX(), nil
+        e:SetScript("OnUpdate", function()
+            if IsMouseButtonDown and not IsMouseButtonDown("LeftButton") then stop() return end
+            local d = mouseX() - e.from
+            if not e.now and math.abs(d) < 2 then return end      -- a click, not a drag
+            e.now = UI.ResizeCol(e.start, i, e.start[i] + d)
+            UI.LayoutCols(e.now)
+        end)
+    end)
+    e:SetScript("OnMouseUp", stop)
+    e:SetScript("OnHide", function() stop(); leave() end)
+    e:SetScript("OnClick", function(_, b) if b == "RightButton" then saveCols(nil) end end)
+    e:SetScript("OnDoubleClick", function(_, b) if b ~= "RightButton" then stop(); UI.FitCol(i) end end)
+    return e
+end
 
 local function icon(p) return "|TInterface\\Icons\\" .. p.icon .. ":14:14:0:0:64:64:5:59:5:59|t" end
 
@@ -436,21 +554,18 @@ function UI.BuildMembers(p)
     end)
     UI.memberDrop:SetPoint("RIGHT", UI.searchM, "LEFT", -12, 0)
 
-    UI.sortButtons = {}
-    for _, s in ipairs(SORTS) do
-        local k = s[1]
-        local b = header(p, s[3], 0, s[4], s[2], k and function() UI.memberSort = k; UI.Refresh() end)
+    UI.sortButtons, UI.colHeads, UI.colEdges = {}, {}, {}
+    for i, c in ipairs(COLS) do
+        local k = c[1]
+        local b = header(p, 0, 0, c[3], c[2], k and function() UI.memberSort = k; UI.Refresh() end)
+        UI.colHeads[i] = b
         if k then UI.sortButtons[k] = b end
     end
+    for i = 1, #COLS - 1 do UI.colEdges[i] = colEdge(p, i) end
 
-    UI.memberList = T.List(p, PAGE_W, 15, function(box)
+    local function build(box)
         local r = rowBase(box)
-        r.name = cell(r, 8, 116)
-        r.lvl = cell(r, 134, 34)
-        r.rank = cell(r, 180, 74)
-        r.prof = cell(r, 264, 178)
-        r.seen = cell(r, 452, 66)
-        r.note = cell(r, 526, 60)
+        for _, c in ipairs(COLS) do r[c[4]] = cell(r, 0, 10) end      -- UI.LayoutCols puts them in place
         r:RegisterForClicks("LeftButtonUp", "RightButtonUp")
         r:SetScript("OnClick", function(self) if self.member then UI.MemberMenu(self, self.member) end end)
         r.note:SetTextColor(0.7, 0.7, 0.7)
@@ -469,7 +584,8 @@ function UI.BuildMembers(p)
             if GC.CanDesignate() then tt:AddLine("Click to choose the guild's crafters", 0.3, 1, 0.3) end
         end)
         return r
-    end, function(r, m)
+    end
+    function UI.FillMember(r, m)
         r.member = m
         r.name:SetText(m.name)
         r.name:SetTextColor(GC.ClassColor(m.class))
@@ -486,8 +602,12 @@ function UI.BuildMembers(p)
         else
             r.seen:SetText("|cff888888?|r")
         end
-    end, "Nobody matches.")
+    end
+    UI.memberList = T.List(p, PAGE_W, 15, build, UI.FillMember, "Nobody matches.")
     UI.memberList.box:SetPoint("TOPLEFT", p, "TOPLEFT", 0, -22)
+    UI.fitRow = build(p)      -- never shown, only for measuring
+    UI.fitRow:Hide()
+    UI.LayoutCols()
 end
 
 -- The roster rows are saved with the guild, so these are copies with the extras added.
