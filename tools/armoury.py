@@ -267,9 +267,22 @@ def setup():
     print("1. Open https://develop.battle.net/access/clients and sign in.\n"
           "2. Create Client: any name, tick 'I do not have a service URL', leave the rest, Save.\n"
           "3. Paste the two codes here.\n")
-    key = {"id": input("Client ID: ").strip(), "secret": getpass.getpass("Client secret (hidden while you paste): ").strip()}
-    if not key["id"] or not key["secret"]: raise Stop("Both codes are needed.")
-    make_api(region(game_dir()), key)
+    reg = region(game_dir())
+    client = sys.argv[2] if len(sys.argv) > 2 else input("Client ID: ").strip()
+    print("Client ID: " + client)
+    while True:
+        # Ctrl+V doesn't reach a hidden prompt in every console, but right-click does
+        secret = getpass.getpass("Client secret (right-click to paste, it stays hidden, then Enter): ")
+        secret = re.sub(r"[^A-Za-z0-9]", "", secret)
+        if len(secret) < 20:
+            print("  That didn't paste properly. Copy the secret again, then right-click in this window.")
+            continue
+        key = {"id": client, "secret": secret}
+        try:
+            make_api(reg, key)
+            break
+        except Stop as e:
+            print("  %s\n  Check that you copied the secret and not the ID." % e)
     store(KEY_FILE, key)
     print("The key works. Fetching your guild, which can take a few minutes the first time...")
     run(key)
