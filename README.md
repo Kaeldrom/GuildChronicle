@@ -4,7 +4,7 @@ A World of Warcraft: Forever addon that keeps a history of your guild. It adds o
 
 - **Dashboard**: members, joins, departures, levels gained, active members and average level, with charts by day, level and class. Pick a period: since you were last on, 24 hours, 7 days or 30 days. **Who levelled up** lists everyone who gained levels, with a one-click gz in guild chat for one person or everyone.
 - **Activity**: a searchable log of joins, leaves, kicks, promotions, demotions, level-ups, note changes and message-of-the-day changes.
-- **Members**: everyone in the guild, when they were last seen, and a filter for people away 14 days or more.
+- **Members**: everyone in the guild, when they were last seen, and their professions, and filters for each profession and for people away 14 days or more. Officers can click someone to make them the **Guild Engineer**, **Guild Alchemist** and so on.
 - **Raid SP**: a simple points ledger for raid loot. Award the raid, charge a drop to a player, apply decay, undo mistakes, announce standings and export as text.
 
 ## Good to know
@@ -12,6 +12,24 @@ A World of Warcraft: Forever addon that keeps a history of your guild. It adds o
 - The game doesn't give addons old guild history, so records build up from the day you install it. Changes made while you're offline are picked up at your next login where the roster or guild event log shows them.
 - Points are kept on your computer only. They aren't synced with other officers.
 - It only writes in chat when you click something that does so, such as gz, announcing standings or charging a drop.
+
+## Where professions come from
+
+The newest of these is shown, and the tooltip says which:
+
+1. Guildmates who also run Guild Chronicle share their own skills automatically.
+2. The game's own guild list, where it includes professions.
+3. The Armoury, if you set it up.
+
+Addons can't reach the internet, so the Armoury needs a small helper on your PC ([Python 3](https://www.python.org/downloads/), Windows). In the `GuildChronicle` folder run:
+
+`python tools/armoury.py setup`
+
+It walks you through getting a free API key from Blizzard, then fetches your guild every 30 minutes. The key stays on your computer. New data shows after a login or `/reload`, and the very first time after restarting the game. Characters are listed from level 10, once they have logged out. `python tools/armoury.py stop` turns it off.
+
+## Guild crafters
+
+Only officers can choose them: the Guild Master, ranks with "officer" in the name, and ranks that can use officer chat. Choices reach guildmates who have the addon when an officer who has it is online.
 
 ## Install
 

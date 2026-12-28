@@ -17,20 +17,26 @@ for k, v in pairs({WARRIOR={.78,.61,.43},PALADIN={.96,.55,.73},HUNTER={.67,.83,.
 function PanelTemplates_TabResize(t) t.w = #t:GetText() * 5.6 + 24; t.h = 32 end
 function PanelTemplates_SelectTab(t) t.on = true end
 function PanelTemplates_DeselectTab(t) t.on = false end''')
-for f in ("GuildTabs.lua", "Core.lua", "Stats.lua", "Window.lua"): lua.execute(rd(os.path.join(ROOT, f)))
+for f in ("GuildTabs.lua", "Core.lua", "Stats.lua", "Professions.lua", "Window.lua"): lua.execute(rd(os.path.join(ROOT, f)))
 lua.execute(r'''
 GuildChronicle.Init(); local g = GuildChronicle.Guild(); g.gains = {}; g.gainsSince = NOW - 40*86400; g.awaySince = NOW - 14*3600
 math.randomseed(4); local ids = {}; for id in pairs(g.roster) do ids[#ids+1] = id end; table.sort(ids)
 for i = 1, 60 do local id = ids[math.random(#ids)]; local m = g.roster[id]
   if (m.lvl or 0) > 8 and m.lvl < 60 then table.insert(g.gains, {t = NOW - math.random(30*86400), id = id, who = m.name, class = m.class, from = m.lvl-1, to = m.lvl}) end end
 for i = 1, 20 do g.loot.points[g.roster[ids[i]].name] = math.random(90) end
+g.profs = {}; g.crafters = {}
+for i, id in ipairs(ids) do local a, b = GuildChronicle.PROFS[math.random(9)], GuildChronicle.PROFS[math.random(9)]
+  if i % 7 ~= 0 then g.profs[id] = { game = { t = NOW, list = { { id = a.id, r = math.random(300) }, a ~= b and { id = b.id, r = math.random(300) } or nil } } } end
+  if i % 9 == 0 then g.crafters[a.id] = { id = id, t = NOW, name = "x" }; if i % 2 == 0 then g.crafters[b.id] = { id = id, t = NOW, name = "x" } end end end
+GuildChronicleArmoury = { t = NOW - 1500, guilds = {} }; GuildChronicle.UI.memberSort = "prof"
 NewCommunitiesFrame(); GuildTabs.Attach(); CommunitiesFrame:Show(); GuildChronicle.UI.Open()''')
 G = lua.globals(); S = 2; W, H = 870, 440; OX, OY = 6, 8
 PATHS = ["C:/Windows/Fonts/segoeui.ttf", "C:/Windows/Fonts/segoeuib.ttf"]
 def font(n):
     n = n or ""; size = 16 if "Large" in n else 12 if n in ("GameFontNormal", "GameFontDisable") else 10.5
     return ImageFont.truetype(PATHS[0], int(size * S)), (255, 209, 0) if "Normal" in n else (128, 128, 128) if "Disable" in n else (255, 255, 255)
-strip = lambda t: re.sub(r"\|c[0-9a-f]{8}|\|r", "", t or "")
+icons = lambda t: re.sub(r"\|T.*?\|t", "\u25a0\u25a0", t)      # about as wide as the 14px icon
+strip = lambda t: re.sub(r"\|c[0-9a-f]{8}|\|r", "", icons(t or ""))
 same = lua.eval("function(a,b) return rawequal(a,b) end")
 raw = lambda o, k: lua.eval("function(o,k) return rawget(o,k) end")(o, k)
 AX = {"LEFT": (0, .5), "RIGHT": (1, .5), "TOP": (.5, 0), "BOTTOM": (.5, 1), "CENTER": (.5, .5), "TOPLEFT": (0, 0), "TOPRIGHT": (1, 0), "BOTTOMLEFT": (0, 1), "BOTTOMRIGHT": (1, 1)}
@@ -73,7 +79,7 @@ def draw(name):
         d.rectangle([r[0] * S, r[1] * S, r[2] * S - 1, r[3] * S - 1], fill=fill, outline=outline); img.paste(ov, (0, 0), ov)
     def label(o, r, t, f, col, j, a=255):
         x = {"LEFT": r[0] * S, "RIGHT": r[2] * S, "CENTER": (r[0] + r[2]) * S / 2}[j]
-        full = strip(t); wide = r[2] - r[0]; clip = False
+        t = icons(t or ""); full = strip(t); wide = r[2] - r[0]; clip = False
         while f.getlength(full) / S > wide + 1.5 and len(full) > 2: full = full[:-1]; clip = True
         if clip: full = full[:-2] + ".."; t = full; warn.append(strip(t))
         x -= {"LEFT": 0, "RIGHT": f.getlength(full), "CENTER": f.getlength(full) / 2}[j]
@@ -105,7 +111,7 @@ def draw(name):
             q = (r[0], r[3] - (28 if raw(o, "on") else 24), r[2], r[3]); box(q, (95, 75, 40, 255) if raw(o, "on") else (45, 38, 30, 255), (150, 120, 60)); label(o, q, raw(o, "text"), f, (255, 255, 255) if raw(o, "on") else (255, 209, 0), "CENTER")
         if t in ("WowStyle1DropdownTemplate", "SearchBoxTemplate", "InputBoxTemplate"):
             if t[0] == "W": lua.eval("function(o) o.h = 25 end")(o); r = rect(o)
-            box(r, (15, 14, 13, 255), (120, 105, 75)); label(o, (r[0] + 8, r[1], r[2], r[3]), raw(o, "text") or {"W": "Last 7 days  v" if name == "dash" else "All activity  v", "S": "Search", "I": ""}[t[0]], f, (200, 200, 200), "LEFT")
+            box(r, (15, 14, 13, 255), (120, 105, 75)); label(o, (r[0] + 8, r[1], r[2], r[3]), raw(o, "text") or {"W": {"dash": "Last 7 days  v", "members": "Everyone  v"}.get(name, "All activity  v"), "S": "Search", "I": ""}[t[0]], f, (200, 200, 200), "LEFT")
         if r and t == "UICheckButtonTemplate": box((r[0] + 5, r[1] + 5, r[2] - 5, r[3] - 5), (15, 14, 13, 255), (180, 150, 80))
         if r and t == "MinimalScrollBar": box(r, (90, 80, 60, 160))
         if r and t in ("RightSideTabTemplate", "blizzard"): box(r, (90, 70, 40, 255), (255, 220, 100) if raw(o, "checked") else (90, 80, 60))

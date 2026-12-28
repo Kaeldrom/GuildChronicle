@@ -1,7 +1,7 @@
 -- Guild Chronicle: guild history, member activity and a raid points (SP) ledger.
 local GC = {}
 GuildChronicle = GC
-GC.version = "2.1.0"
+GC.version = "2.2.0"
 
 GC.DEFAULTS = {
     levels = "milestones",   -- "milestones" (every 10 + max level) or "all"
@@ -224,6 +224,10 @@ function GC.Describe(e)
         return who .. "'s public note: \"" .. (e.to or "") .. "\""
     elseif k == "onote" then
         return who .. "'s officer note: \"" .. (e.to or "") .. "\""
+    elseif k == "craft" then
+        return who .. " was named " .. (e.to or "guild crafter") .. byText()
+    elseif k == "craftoff" then
+        return who .. " is no longer " .. (e.to or "guild crafter") .. byText()
     elseif k == "motd" then
         return "Message of the day: \"" .. (e.to or "") .. "\""
     end

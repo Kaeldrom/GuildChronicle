@@ -1,6 +1,10 @@
 -- Guild Chronicle's page in the guild window: Dashboard, Activity, Members and Raid points.
 local GC = GuildChronicle
 local T = GuildTabs
+if not GC.PROFS then      -- updated while the game was running: it only notices new files after a restart
+    GC.Print("Guild Chronicle was updated. Please close the game completely and start it again.")
+    return
+end
 local UI = {}
 GC.UI = UI
 
@@ -10,7 +14,7 @@ local BLUE, ORANGE = T.BLUE, T.ORANGE
 UI.filter = "all"
 UI.search = ""
 UI.memberSort = "seen"
-UI.inactiveOnly = false
+UI.memberFilter = "all"
 UI.lootView = "drops"
 
 local text, button, editbox, solid, tooltip = T.Text, T.Button, T.EditBox, T.Solid, T.Tooltip
@@ -66,7 +70,7 @@ function UI.BuildDash(p)
     -- headline numbers
     UI.tiles = {}
     local function goActivity() UI.filter = "members"; UI.search = ""; UI.ShowTab("activity") end
-    local function goMembers() UI.search = ""; UI.inactiveOnly = false; UI.ShowTab("members") end
+    local function goMembers() UI.search = ""; UI.memberFilter = "all"; UI.ShowTab("members") end
     local defs = {
         { "members", "Members", goMembers, "Everyone in the guild right now. The change is joins minus departures in this period." },
         { "joined", "Joined", goActivity, "New members in this period." },
@@ -251,6 +255,7 @@ local ICON = {
     leave = "Spell_ChargeNegative", kick = "Spell_ChargeNegative", rename = "INV_Misc_Note_01",
     promote = "Spell_Holy_PowerInfusion", demote = "Spell_Shadow_AntiShadow", leader = "INV_Crown_01",
     level = "Spell_Holy_SurgeOfLight", note = "INV_Misc_Note_01", onote = "INV_Misc_Note_01", motd = "INV_Misc_Horn_01",
+    craft = "INV_Crown_01", craftoff = "INV_Misc_Note_01",
 }
 
 function UI.BuildActivity(p)
@@ -275,7 +280,8 @@ function UI.BuildActivity(p)
             tt:AddLine(GC.Stamp(e.t))
             tt:AddLine(GC.Describe(e), 1, 1, 1, true)
             if e.from and (e.k == "note" or e.k == "onote") then tt:AddLine("Was: \"" .. e.from .. "\"", 0.7, 0.7, 0.7, true) end
-            local src = { chat = "Seen live", log = "From the guild event log (time is approximate)", roster = "Spotted in the roster" }
+            local src = { chat = "Seen live", log = "From the guild event log (time is approximate)", roster = "Spotted in the roster",
+                          sync = "Shared by Guild Chronicle" }
             tt:AddLine(src[e.src] or "", 0.5, 0.5, 0.5)
         end)
         return r
@@ -334,19 +340,101 @@ function UI.RefreshActivity(g)
 end
 
 ---------------------------------------------------------------- members
-local SORTS = { { "name", "Name", 0, 160 }, { "level", "Level", 160, 54 }, { "rank", "Rank", 214, 120 },
-                { "seen", "Last seen", 334, 90 }, { false, "Note", 424, 164 } }
+local SORTS = { { "name", "Name", 0, 126 }, { "level", "Level", 126, 46 }, { "rank", "Rank", 172, 84 },
+                { "prof", "Professions", 256, 188 }, { "seen", "Last seen", 444, 74 }, { false, "Note", 518, 70 } }
+
+local function icon(p) return "|TInterface\\Icons\\" .. p.icon .. ":14:14:0:0:64:64:5:59:5:59|t" end
+
+local function memberFilters()
+    local o = { { key = "all", label = "Everyone" }, { key = "away", label = "Away 14+ days" },
+                { key = "crafters", label = "Guild crafters" } }
+    for _, p in ipairs(GC.PROFS) do o[#o + 1] = { key = p.id, label = p.name } end
+    return o
+end
+
+-- "[icon] 300  [icon] Guild Engineer 300", with the title in gold.
+function UI.ProfText(m)
+    local parts, seen = {}, {}
+    local titled = {}
+    for _, p in ipairs(m.titles or {}) do titled[p.id] = p end
+    local short = #(m.titles or {}) > 1      -- no room for the numbers as well
+    for _, e in ipairs(m.profs and m.profs.list or {}) do
+        local p, t = GC.Prof(e.id), titled[e.id]
+        seen[e.id] = true
+        parts[#parts + 1] = icon(p) .. (t and (" |cffffd100" .. t.title .. "|r") or "")
+            .. ((t and short) and "" or (" " .. (e.r or "?")))
+    end
+    for _, p in ipairs(m.titles or {}) do
+        if not seen[p.id] then parts[#parts + 1] = icon(p) .. " |cffffd100" .. p.title .. "|r" end
+    end
+    if #parts > 0 then return table.concat(parts, "  ") end
+    return m.profs and "|cff888888None|r" or "|cff888888?|r"
+end
+
+local function profTip(tt, m)
+    local titled = {}
+    for _, p in ipairs(m.titles or {}) do
+        titled[p.id] = true
+        tt:AddLine(icon(p) .. " " .. p.title, 1, 0.82, 0)
+    end
+    local x = m.profs
+    if x then
+        local function lines(list)
+            for _, e in ipairs(list or {}) do
+                local p = GC.Prof(e.id)
+                tt:AddLine(icon(p) .. " " .. p.name .. " " .. (e.r or "?") .. (e.m and ("/" .. e.m) or "")
+                    .. (e.s and (" - " .. e.s) or ""), 1, 1, 1)
+            end
+        end
+        lines(x.list); lines(x.sec)
+        tt:AddLine("Professions from " .. GC.PROF_SRC[x.src] .. ", " .. GC.Ago(x.t), 0.5, 0.5, 0.5)
+    end
+    local a = GC.Armoury(m.name)
+    if a and (a.ilvl or a.spec or a.stats) then
+        tt:AddLine("Armoury", 1, 0.82, 0)
+        if a.ilvl then tt:AddLine("Item level " .. a.ilvl, 1, 1, 1) end
+        if a.spec then tt:AddLine("Talents: " .. a.spec, 1, 1, 1) end
+        for _, l in ipairs(a.stats or {}) do tt:AddLine(l, 1, 1, 1) end
+        tt:AddLine("As of " .. GC.Ago(a.t), 0.5, 0.5, 0.5)
+    end
+end
+
+-- Click a member: hand out or take back the guild's crafter titles.
+function UI.MemberMenu(owner, m)
+    if not MenuUtil then return end
+    MenuUtil.CreateContextMenu(owner, function(_, root)
+        root:CreateTitle(m.name)
+        if not GC.CanDesignate() then
+            root:CreateTitle("Only officers can choose the guild's crafters")
+            return
+        end
+        local g = GC.Guild()
+        local function add(to, p)
+            local id, holder = GC.Crafter(g, p.id)
+            local label = p.title
+            if holder and id ~= m.id then label = label .. " |cff888888(now " .. holder.name .. ")|r" end
+            to:CreateCheckbox(label, function() return (GC.Crafter(g, p.id)) == m.id end, function()
+                GC.Designate(p.id, (GC.Crafter(g, p.id)) ~= m.id and m.id or nil)
+            end)
+        end
+        local known = {}
+        for _, list in ipairs({ m.profs and m.profs.list or {}, m.profs and m.profs.sec or {} }) do
+            for _, e in ipairs(list) do known[e.id] = true end
+        end
+        for _, p in ipairs(m.titles or {}) do known[p.id] = true end
+        for _, p in ipairs(GC.PROFS) do if known[p.id] then add(root, p) end end
+        local more = root:CreateButton(next(known) and "Other professions" or "Make them")
+        for _, p in ipairs(GC.PROFS) do if not known[p.id] then add(more, p) end end
+    end)
+end
 
 function UI.BuildMembers(p)
     UI.searchM = searchBox(p)
-    local cbl = text(p.tools)
-    cbl:SetPoint("RIGHT", UI.searchM, "LEFT", -14, 0)
-    cbl:SetText("Away 14+ days")
-    local cb = CreateFrame("CheckButton", nil, p.tools, "UICheckButtonTemplate")
-    cb:SetSize(24, 24)
-    cb:SetPoint("RIGHT", cbl, "LEFT", -2, 0)
-    cb:SetScript("OnClick", function(self) UI.inactiveOnly = self:GetChecked() and true or false; UI.Refresh() end)
-    UI.inactiveCheck = cb
+    UI.memberDrop = dropdown(p.tools, 130, memberFilters, function() return UI.memberFilter end, function(k)
+        UI.memberFilter = k
+        if type(k) == "number" then UI.memberSort = "prof" end
+    end)
+    UI.memberDrop:SetPoint("RIGHT", UI.searchM, "LEFT", -12, 0)
 
     UI.sortButtons = {}
     for _, s in ipairs(SORTS) do
@@ -357,11 +445,14 @@ function UI.BuildMembers(p)
 
     UI.memberList = T.List(p, PAGE_W, 15, function(box)
         local r = rowBase(box)
-        r.name = cell(r, 8, 148)
-        r.lvl = cell(r, 168, 36)
-        r.rank = cell(r, 222, 108)
-        r.seen = cell(r, 342, 80)
-        r.note = cell(r, 432, 152)
+        r.name = cell(r, 8, 116)
+        r.lvl = cell(r, 134, 34)
+        r.rank = cell(r, 180, 74)
+        r.prof = cell(r, 264, 178)
+        r.seen = cell(r, 452, 66)
+        r.note = cell(r, 526, 60)
+        r:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+        r:SetScript("OnClick", function(self) if self.member then UI.MemberMenu(self, self.member) end end)
         r.note:SetTextColor(0.7, 0.7, 0.7)
         tooltip(r, function(self, tt)
             local m = self.member
@@ -370,10 +461,12 @@ function UI.BuildMembers(p)
             tt:AddLine("Level " .. tostring(m.lvl or "?") .. " " .. GC.ClassName(m.class) .. ", " .. tostring(m.rank or ""), 1, 1, 1)
             if m.online then tt:AddLine("Online now" .. (m.zone and (" - " .. m.zone) or ""), 0.3, 1, 0.3)
             elseif m.seen then tt:AddLine("Last seen " .. GC.Ago(m.seen), 0.8, 0.8, 0.8) end
+            profTip(tt, m)
             local joined = m.joined or m.first
             tt:AddLine(joined and ("Joined " .. GC.Stamp(joined)) or "Joined before tracking started", 0.7, 0.7, 0.7)
             if m.note and m.note ~= "" then tt:AddLine("Note: " .. m.note, 1, 0.82, 0, true) end
             if m.onote and m.onote ~= "" then tt:AddLine("Officer: " .. m.onote, 0.73, 0.67, 1, true) end
+            if GC.CanDesignate() then tt:AddLine("Click to choose the guild's crafters", 0.3, 1, 0.3) end
         end)
         return r
     end, function(r, m)
@@ -382,6 +475,7 @@ function UI.BuildMembers(p)
         r.name:SetTextColor(GC.ClassColor(m.class))
         r.lvl:SetText(tostring(m.lvl or ""))
         r.rank:SetText(m.rank or "")
+        r.prof:SetText(UI.ProfText(m))
         r.note:SetText(m.note or "")
         if m.online then
             r.seen:SetText("|cff55ee55Online|r")
@@ -396,20 +490,57 @@ function UI.BuildMembers(p)
     UI.memberList.box:SetPoint("TOPLEFT", p, "TOPLEFT", 0, -22)
 end
 
+-- The roster rows are saved with the guild, so these are copies with the extras added.
 function UI.MemberData(g)
     local out = {}
     if not g or not g.roster then return out end
-    local t = GC.Now()
-    for _, m in pairs(g.roster) do
-        local away = (not m.online) and m.seen and (t - m.seen) >= 14 * 86400
-        local hay = ((m.name or "") .. " " .. (m.rank or "") .. " " .. (m.note or "") .. " " .. GC.ClassName(m.class)):lower()
-        if (not UI.inactiveOnly or away) and (UI.search == "" or hay:find(UI.search, 1, true)) then
+    local t, want = GC.Now(), UI.memberFilter
+    local titles = {}
+    for _, p in ipairs(GC.PROFS) do
+        local id = GC.Crafter(g, p.id)
+        if id then titles[id] = titles[id] or {}; table.insert(titles[id], p) end
+    end
+    for id, row in pairs(g.roster) do
+        local m = setmetatable({ id = id, titles = titles[id], profs = GC.ProfsOf(g, id, row.name) }, { __index = row })
+        local words, skill = {}, nil
+        for _, list in ipairs({ m.profs and m.profs.list or {}, m.profs and m.profs.sec or {} }) do
+            for _, e in ipairs(list) do
+                words[#words + 1] = GC.Prof(e.id).name .. " " .. (e.s or "")
+                if e.id == want then skill = e.r or 0 end
+            end
+        end
+        for _, p in ipairs(m.titles or {}) do
+            words[#words + 1] = p.title
+            if p.id == want then skill = 10000 end      -- the guild's own crafter comes first
+        end
+        m.skill = skill
+        local show
+        if want == "all" then show = true
+        elseif want == "away" then show = (not m.online) and m.seen and (t - m.seen) >= 14 * 86400
+        elseif want == "crafters" then show = m.titles ~= nil
+        else show = skill ~= nil end
+        local hay = ((m.name or "") .. " " .. (m.rank or "") .. " " .. (m.note or "") .. " " .. GC.ClassName(m.class)
+            .. " " .. table.concat(words, " ")):lower()
+        if show and (UI.search == "" or hay:find(UI.search, 1, true)) then
             m.joined = GC.JoinedAt(g, m.name)
             out[#out + 1] = m
         end
     end
+    local function first(m)
+        local e = m.profs and m.profs.list[1]
+        return e and GC.Prof(e.id).name or "~", e and e.r or 0
+    end
     local s = UI.memberSort
     table.sort(out, function(a, b)
+        if s == "prof" then
+            -- with a profession picked: best first; otherwise guild crafters, then by first profession
+            if (a.skill or -1) ~= (b.skill or -1) then return (a.skill or -1) > (b.skill or -1) end
+            if (a.titles ~= nil) ~= (b.titles ~= nil) then return a.titles ~= nil end
+            local an, ar = first(a)
+            local bn, br = first(b)
+            if an ~= bn then return an < bn end
+            if ar ~= br then return ar > br end
+        end
         if s == "rank" and (a.ri or 99) ~= (b.ri or 99) then return (a.ri or 99) < (b.ri or 99) end
         if s == "level" and (a.lvl or 0) ~= (b.lvl or 0) then return (a.lvl or 0) > (b.lvl or 0) end
         if s == "seen" then
@@ -426,7 +557,7 @@ function UI.RefreshMembers(g)
     for k, b in pairs(UI.sortButtons) do
         if k == UI.memberSort then b:LockHighlight() else b:UnlockHighlight() end
     end
-    UI.inactiveCheck:SetChecked(UI.inactiveOnly)
+    if UI.memberDrop.GenerateMenu then UI.memberDrop:GenerateMenu() end
     local data = UI.MemberData(g)
     UI.memberList:SetData(data)
     if not g or not g.roster then
@@ -439,8 +570,10 @@ function UI.RefreshMembers(g)
         if m.online then online = online + 1 end
         if not m.online and m.seen and GC.Now() - m.seen >= 30 * 86400 then away30 = away30 + 1 end
     end
-    UI.foot:SetText(string.format("%s%d members  -  %d online  -  %d away 30+ days",
-        #data ~= total and ("Showing " .. #data .. " of ") or "", total, online, away30))
+    local at = GC.ArmouryTime()
+    UI.foot:SetText(string.format("%s%d members  -  %d online  -  %d away 30+ days%s",
+        #data ~= total and ("Showing " .. #data .. " of ") or "", total, online, away30,
+        at and ("  -  Armoury checked " .. GC.Ago(at)) or ""))
 end
 
 ---------------------------------------------------------------- raid points

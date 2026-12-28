@@ -1,0 +1,382 @@
+-- Who knows which profession, and who the guild's chosen crafters are.
+-- Three sources, newest first: guildmates running this addon, the game's own guild list, and the Armoury
+-- (GuildChronicle_Armoury\Data.lua, written by tools/armoury.py because addons can't reach the internet).
+local GC = GuildChronicle
+local PREFIX = "GuildChron1"
+
+GC.PROFS = {
+    { id = 171, name = "Alchemy",        title = "Guild Alchemist",     icon = "Trade_Alchemy" },
+    { id = 164, name = "Blacksmithing",  title = "Guild Blacksmith",    icon = "Trade_BlackSmithing" },
+    { id = 333, name = "Enchanting",     title = "Guild Enchanter",     icon = "Trade_Engraving" },
+    { id = 202, name = "Engineering",    title = "Guild Engineer",      icon = "Trade_Engineering" },
+    { id = 182, name = "Herbalism",      title = "Guild Herbalist",     icon = "Spell_Nature_NatureTouchGrow" },
+    { id = 165, name = "Leatherworking", title = "Guild Leatherworker", icon = "INV_Misc_ArmorKit_17" },
+    { id = 186, name = "Mining",         title = "Guild Miner",         icon = "Trade_Mining" },
+    { id = 393, name = "Skinning",       title = "Guild Skinner",       icon = "INV_Misc_Pelt_Wolf_01" },
+    { id = 197, name = "Tailoring",      title = "Guild Tailor",        icon = "Trade_Tailoring" },
+    { id = 185, name = "Cooking",        title = "Guild Cook",          icon = "INV_Misc_Food_15", second = true },
+    { id = 356, name = "Fishing",        title = "Guild Fisher",        icon = "Trade_Fishing", second = true },
+    { id = 129, name = "First Aid",      title = "Guild Medic",         icon = "Spell_Holy_SealOfSacrifice", second = true },
+}
+local BY_ID, BY_NAME = {}, {}
+for _, p in ipairs(GC.PROFS) do BY_ID[p.id] = p; BY_NAME[p.name:lower()] = p end
+function GC.Prof(id) return BY_ID[id] end
+
+GC.KINDS.craft    = { cat = "ranks", color = "ffd100" }
+GC.KINDS.craftoff = { cat = "ranks", color = "ff9933" }
+
+local function num(v) return GC.Safe(v) and tonumber(v) or nil end
+local function str(v) return GC.Safe(v) and type(v) == "string" and v ~= "" and v or nil end
+local function refresh() if GC.UI and GC.UI.Refresh then GC.UI.Refresh() end end
+
+-- One known profession: { id, r = rank, m = max rank, s = specialization }. Unknown professions are skipped.
+local function entry(id, name, r, m, s)
+    local p = BY_ID[num(id) or 0] or BY_NAME[(str(name) or ""):lower()]
+    return p and { id = p.id, r = num(r), m = num(m), s = str(s) } or nil
+end
+
+local function store(g)
+    g.profs = g.profs or {}      -- [member id] = { game = {...}, addon = {...} }
+    g.crafters = g.crafters or {}  -- [profession id] = { id = member id or nil, name =, t =, by = }
+    return g.profs, g.crafters
+end
+
+---------------------------------------------------------------- source 1: the game's guild list
+local lastRead = 0
+function GC.ReadGuildProfs(g, roster, t)
+    local C = C_Club
+    if not C or not C.GetGuildClubId or not C.GetClubMembers or not C.GetMemberInfo then return end
+    if t - lastRead < 60 and t >= lastRead then return end
+    local ok, club = pcall(C.GetGuildClubId)
+    if not ok or not GC.Safe(club) then return end
+    local ok2, ids = pcall(C.GetClubMembers, club)
+    if not ok2 or not GC.Safe(ids) or type(ids) ~= "table" then return end
+    lastRead = t
+    local profs = store(g)
+    for _, mid in ipairs(ids) do
+        local ok3, i = pcall(C.GetMemberInfo, club, mid)
+        local guid = ok3 and GC.Safe(i) and type(i) == "table" and str(i.guid)
+        local m = guid and roster[guid]
+        if m then
+            local list = {}
+            list[#list + 1] = entry(i.profession1ID, i.profession1Name, i.profession1Rank)
+            list[#list + 1] = entry(i.profession2ID, i.profession2Name, i.profession2Rank)
+            if #list > 0 then
+                profs[guid] = profs[guid] or {}
+                profs[guid].game = { t = m.online and t or m.seen or t, list = list }
+            end
+        end
+    end
+end
+
+-- Runs with every full roster scan. People who left are forgotten.
+local before = GC.OnScan
+function GC.OnScan(g, prev, cur, t)
+    if before then before(g, prev, cur, t) end
+    local profs = store(g)
+    for id in pairs(profs) do if not cur[id] then profs[id] = nil end end
+    GC.ReadGuildProfs(g, cur, t)
+end
+
+---------------------------------------------------------------- source 2: yourself, and guildmates with the addon
+function GC.MyProfs()
+    if not GetProfessions or not GetProfessionInfo then return nil end
+    local p1, p2, _, fish, cook, aid = GetProfessions()
+    local function read(list, index)
+        if not GC.Safe(index) or not index then return end
+        local name, _, r, m, _, _, line = GetProfessionInfo(index)
+        list[#list + 1] = entry(line, name, r, m)
+    end
+    local list, sec = {}, {}
+    read(list, p1); read(list, p2)
+    read(sec, fish); read(sec, cook); read(sec, aid)
+    return list, sec
+end
+
+function GC.FindMember(g, name)
+    local key = GC.Key(name)
+    for id, m in pairs(g.roster or {}) do if GC.Key(m.name) == key then return id, m end end
+end
+
+local function setAddon(g, id, list, sec)
+    local profs = store(g)
+    profs[id] = profs[id] or {}
+    profs[id].addon = { t = GC.Now(), list = list, sec = sec }
+end
+
+---------------------------------------------------------------- source 3: the Armoury file
+local arm, armFor, armOf
+function GC.Armoury(name)
+    local data = GuildChronicleArmoury
+    local guild = GC.GuildName()
+    if type(data) ~= "table" or type(data.guilds) ~= "table" or not guild then return nil end
+    if armOf ~= data or armFor ~= guild then
+        arm, armOf, armFor = {}, data, guild
+        for n, c in pairs(data.guilds[guild] or {}) do arm[GC.Key(n)] = c end
+    end
+    return arm[GC.Key(name)]
+end
+
+function GC.ArmouryTime()
+    local d = GuildChronicleArmoury
+    return type(d) == "table" and (tonumber(d.t) or 0) > 0 and d.t or nil
+end
+
+---------------------------------------------------------------- the best of all three
+local SRC = { addon = "their own copy of Guild Chronicle", game = "the guild list", armoury = "the Armoury" }
+GC.PROF_SRC = SRC
+
+-- Returns { list = primaries, sec = secondaries, t =, src = }, or nil when nothing is known.
+function GC.ProfsOf(g, id, name)
+    local p = g and g.profs and g.profs[id] or {}
+    local a = GC.Armoury(name)
+    local c = {}
+    if p.addon then c[#c + 1] = { t = p.addon.t, list = p.addon.list, sec = p.addon.sec, src = "addon" } end
+    if p.game then c[#c + 1] = { t = p.game.t, list = p.game.list, src = "game" } end
+    if a and a.list then c[#c + 1] = { t = a.t, list = a.list, sec = a.sec, src = "armoury" } end
+    if #c == 0 then return nil end
+    for i, x in ipairs(c) do x.o = i end
+    table.sort(c, function(x, y)
+        if (x.t or 0) ~= (y.t or 0) then return (x.t or 0) > (y.t or 0) end
+        return x.o < y.o
+    end)
+    local out = { t = c[1].t, src = c[1].src, list = {} }
+    for _, e in ipairs(c[1].list) do
+        local n = { id = e.id, r = e.r, m = e.m, s = e.s }
+        -- the guild list has no maximum or specialization, so borrow those from an older source
+        for i = 2, #c do
+            for _, o in ipairs(c[i].list) do
+                if o.id == n.id then
+                    if not n.m and o.m and (not n.r or o.m >= n.r) then n.m = o.m end
+                    n.s = n.s or o.s
+                end
+            end
+        end
+        out.list[#out.list + 1] = n
+    end
+    for _, x in ipairs(c) do if x.sec then out.sec = x.sec break end end
+    return out
+end
+
+---------------------------------------------------------------- the guild's crafters
+-- Guild Master, anyone in a rank called officer, or any rank that can use officer chat.
+function GC.OfficerRank(rank, index)
+    if not GC.Safe(index) then return false end
+    if index == 0 then return true end
+    if (str(rank) or ""):lower():find("officer", 1, true) then return true end
+    if type(index) == "number" and C_GuildInfo and C_GuildInfo.GuildControlGetRankFlags then
+        local ok, f = pcall(C_GuildInfo.GuildControlGetRankFlags, index + 1)
+        if ok and type(f) == "table" and GC.Safe(f[3]) and GC.Safe(f[4]) and f[3] and f[4] then return true end
+    end
+    return false
+end
+
+function GC.CanDesignate()
+    if not GC.GuildName() then return false end
+    local _, rank, index = GetGuildInfo("player")
+    return GC.OfficerRank(rank, index)
+end
+
+-- Who holds a title right now: member id and roster row. Nobody if they have left.
+function GC.Crafter(g, prof)
+    local c = g and g.crafters and g.crafters[prof]
+    local m = c and c.id and g.roster and g.roster[c.id]
+    if m then return c.id, m, c end
+end
+
+function GC.TitlesOf(g, id)
+    local out = {}
+    for _, p in ipairs(GC.PROFS) do if (GC.Crafter(g, p.id)) == id then out[#out + 1] = p end end
+    return out
+end
+
+-- The newest decision wins on everybody's copy. Returns true if it changed anything.
+local function apply(g, prof, id, name, t, by)
+    local _, crafters = store(g)
+    local old = crafters[prof]
+    if old then
+        if old.t > t then return false end
+        if old.t == t and (old.id or "") >= (id or "") then return false end
+    end
+    crafters[prof] = { id = id, name = name, t = t, by = by }
+    if id and (not old or old.id ~= id) then
+        GC.Add({ k = "craft", who = name, to = BY_ID[prof].title, by = by, t = t, src = "sync" }, g)
+    elseif not id and old and old.id then
+        GC.Add({ k = "craftoff", who = old.name, to = BY_ID[prof].title, by = by, t = t, src = "sync" }, g)
+    end
+    return true
+end
+
+local push, designText
+
+-- id = nil takes the title away.
+function GC.Designate(prof, id)
+    local g = GC.Guild()
+    if not g or not BY_ID[prof] then return false end
+    if not GC.CanDesignate() then GC.Print("Only officers can choose the guild's crafters.") return false end
+    local m = id and g.roster and g.roster[id]
+    if id and not m then return false end
+    local _, crafters = store(g)
+    -- never older than the decision it replaces, even if someone's clock runs ahead
+    local t = math.max(GC.Now(), crafters[prof] and crafters[prof].t + 1 or 0)
+    if not apply(g, prof, id, m and m.name, t, GC.Me()) then return false end
+    push(designText(prof, crafters[prof]), "GUILD")
+    refresh()
+    return true
+end
+
+---------------------------------------------------------------- talking to other copies
+-- H                                      hello, tell me what you know
+-- P;id:rank:max:spec,...;id:rank:max,... my professions; my secondary skills
+-- D;prof~member id~name~time~by;...      the guild's crafters (only believed from officers)
+local out, running = {}, false
+GC.outbox = out
+
+local function pump()
+    local m = table.remove(out, 1)
+    if not m then running = false return end
+    local r = C_ChatInfo.SendAddonMessage(PREFIX, m.text, m.chan, m.target)
+    local wait = 1
+    -- 3 and 8 are throttles, 11 is the chat lockdown during encounters
+    if (r == 3 or r == 8 or r == 11) and (m.tries or 0) < 60 then
+        m.tries = (m.tries or 0) + 1
+        table.insert(out, 1, m)
+        wait = 10
+    end
+    C_Timer.After(wait, pump)
+end
+
+function push(text, chan, target)
+    if not C_ChatInfo or not C_ChatInfo.SendAddonMessage then return end
+    out[#out + 1] = { text = text, chan = chan, target = target }
+    if not running then running = true; C_Timer.After(0, pump) end
+end
+
+local function clean(s) return (tostring(s or ""):gsub("[;~:,|]", "")) end
+
+local function profText(list)
+    local t = {}
+    for _, e in ipairs(list or {}) do
+        t[#t + 1] = table.concat({ e.id, e.r or 0, e.m or 0, clean(e.s) }, ":")
+    end
+    return table.concat(t, ",")
+end
+
+local function designRow(prof, c)
+    return table.concat({ prof, c.id or "", clean(c.name), string.format("%d", c.t), clean(c.by) }, "~")
+end
+function designText(prof, c) return "D;" .. designRow(prof, c) end
+
+local lastSent
+function GC.SendProfs(chan, target, onlyIfChanged)
+    local g = GC.Guild()
+    local list, sec = GC.MyProfs()
+    if not g or not list then return end
+    local id = GC.FindMember(g, GC.Me())
+    if id then setAddon(g, id, list, sec) end
+    local text = "P;" .. profText(list) .. ";" .. profText(sec)
+    if onlyIfChanged and text == lastSent then return end
+    if chan == "GUILD" then lastSent = text end
+    push(text, chan, target)
+end
+
+function GC.SendCrafters(chan, target)
+    local g = GC.Guild()
+    if not g or not g.crafters or not GC.CanDesignate() then return end
+    local line = "D"
+    for _, p in ipairs(GC.PROFS) do
+        local c = g.crafters[p.id]
+        if c then
+            local r = ";" .. designRow(p.id, c)
+            if #line + #r > 250 then push(line, chan, target); line = "D" end
+            line = line .. r
+        end
+    end
+    if line ~= "D" then push(line, chan, target) end
+end
+
+local function readList(s)
+    local list = {}
+    for item in (s or ""):gmatch("[^,]+") do
+        local id, r, m, spec = item:match("^(%d+):(%d+):(%d+):?(.*)$")
+        r, m = tonumber(r), tonumber(m)
+        if id and #list < 6 and r <= 999 and m <= 999 and #spec <= 40 then
+            list[#list + 1] = entry(id, nil, r, m > 0 and m or nil, spec)
+        end
+    end
+    return list
+end
+
+local answered = {}
+function GC.OnAddonMessage(prefix, text, chan, sender)
+    if prefix ~= PREFIX or not str(text) or not str(sender) then return end
+    if chan ~= "GUILD" and chan ~= "WHISPER" then return end
+    local g = GC.Guild()
+    if not g or GC.Key(sender) == GC.Key(GC.Me()) then return end
+    local id, m = GC.FindMember(g, sender)
+    if not m then return end
+    local now = GC.Now()
+    local kind, rest = text:match("^(%a);?(.*)$")
+    if kind == "H" then
+        if answered[id] and now - answered[id] < 60 then return end
+        answered[id] = now
+        -- spread the answers out so one login doesn't get them all at once
+        C_Timer.After(math.random(1, 6), function()
+            GC.SendProfs("WHISPER", sender)
+            GC.SendCrafters("WHISPER", sender)
+        end)
+    elseif kind == "P" then
+        local a, b = rest:match("^([^;]*);?(.*)$")
+        setAddon(g, id, readList(a), readList(b))
+        refresh()
+    elseif kind == "D" then
+        if not GC.OfficerRank(m.rank, m.ri) then return end
+        for item in rest:gmatch("[^;]+") do
+            local prof, who, name, t, by = item:match("^(%d+)~([^~]*)~([^~]*)~(%d+)~(.*)$")
+            prof, t = tonumber(prof), tonumber(t)
+            if prof and BY_ID[prof] and #who <= 60 and #name <= 60 and #by <= 60 and t <= now + 600 then
+                apply(g, prof, who ~= "" and who or nil, name ~= "" and name or nil, t, by ~= "" and by or GC.Short(sender))
+            end
+        end
+        refresh()
+    end
+end
+
+---------------------------------------------------------------- events
+local greeted, tries = nil, 0
+-- Needs the guild name and roster, which arrive a little after logging in.
+local function hello()
+    local g, name = GC.Guild()
+    if not g or not g.roster or not GC.FindMember(g, GC.Me()) then
+        tries = tries + 1
+        if tries < 10 then C_Timer.After(15, hello) end
+        return
+    end
+    if greeted == name then return end
+    greeted = name
+    push("H", "GUILD")
+    GC.SendProfs("GUILD")
+    GC.SendCrafters("GUILD")
+    refresh()
+end
+
+local queued = false
+local f = CreateFrame("Frame")
+GC.profEvents = f
+f:SetScript("OnEvent", function(_, event, ...)
+    if event == "CHAT_MSG_ADDON" then
+        GC.OnAddonMessage(...)
+    elseif event == "SKILL_LINES_CHANGED" then
+        -- fires a lot while crafting: send the result once things have settled
+        if greeted and not queued then
+            queued = true
+            C_Timer.After(60, function() queued = false; GC.SendProfs("GUILD", nil, true); refresh() end)
+        end
+    elseif event == "PLAYER_LOGIN" then
+        if C_ChatInfo and C_ChatInfo.RegisterAddonMessagePrefix then C_ChatInfo.RegisterAddonMessagePrefix(PREFIX) end
+        C_Timer.After(15, hello)
+    elseif event == "PLAYER_GUILD_UPDATE" then
+        if greeted and GC.GuildName() and GC.GuildName() ~= greeted then tries = 0; C_Timer.After(15, hello) end
+    end
+end)
+for _, e in ipairs({ "PLAYER_LOGIN", "CHAT_MSG_ADDON", "SKILL_LINES_CHANGED", "PLAYER_GUILD_UPDATE" }) do f:RegisterEvent(e) end

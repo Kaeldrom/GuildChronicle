@@ -140,7 +140,7 @@ def check(name, cond):
 
 lua = L.LuaRuntime(unpack_returned_tuples=True)
 lua.execute(MOCK)
-for fn in ("GuildTabs.lua", "Core.lua", "Stats.lua", "Window.lua"):
+for fn in ("GuildTabs.lua", "Core.lua", "Stats.lua", "Professions.lua", "Window.lua"):
     with open(os.path.join(ROOT, fn), encoding="utf-8") as fh:
         lua.execute(fh.read(), )
 G = lua.globals()
@@ -376,13 +376,142 @@ ev(UIX+"filter = 'all'; "+UIX+"search = 'dee'")
 check("search", "Dee" in ev("GuildChronicle.Describe("+UIX+"ActivityData(GuildChronicle.Guild())[1])"))
 ev(UIX+"search = ''; "+UIX+"ShowTab('members')")
 check("members summary", "4 members" in ev(UIX+"foot:GetText()"))
-ev("GuildChronicle.Guild().roster.G2.seen = NOW - 20*86400; "+UIX+"inactiveOnly = true; "+UIX+"Refresh()")
+ev("GuildChronicle.Guild().roster.G2.seen = NOW - 20*86400; "+UIX+"memberFilter = 'away'; "+UIX+"Refresh()")
 check("inactive filter", ev("#"+UIX+"memberList.data") == 1 and ev(UIX+"memberList.data[1].name") == "Bob")
-ev(UIX+"inactiveOnly = false; "+UIX+"ShowTab('loot')")
+ev(UIX+"memberFilter = 'all'; "+UIX+"ShowTab('loot')")
 check("standings shown", ev(UIX+"standList.rows[1].name:GetText()") == "Player29")
 ev(UIX+"standList.rows[1]:Click()")
 check("select name", ev(UIX+"pickedName") == "Player29")
 check("list scrolls", ev("(function() local l = "+UIX+"standList; l:Scroll(5); return l.offset end)()") == 5)
+# ---------- professions
+W = "GuildChronicle."
+def drain(n=6):
+    for _ in range(n): ev("run_timers()")
+def msg(text, sender, chan="GUILD"): G.GuildChronicle.OnAddonMessage("GuildChron1", text, chan, sender)
+def crafter(p): return ev("(function() local _, m = GuildChronicle.Crafter(GuildChronicle.Guild(), %d) return m and m.name end)()" % p)
+def profs(i, n): return ev("GuildChronicle.ProfsOf(GuildChronicle.Guild(), '%s', '%s')" % (i, n))
+ev("""OLD_INFO = GetGuildInfo; MYRANK = {"Member", 3}; function GetGuildInfo() return "Thunder Hooves", MYRANK[1], MYRANK[2] end
+WIRE = {}; WIRERESULT = 0
+C_ChatInfo = { SendAddonMessage = function(p, t, c, to) WIRE[#WIRE+1] = { t, c, to }; return WIRERESULT end, RegisterAddonMessagePrefix = function() end }
+CLUB = { { guid="G2", profession1ID=202, profession1Name="Engineering", profession1Rank=290 },
+         { guid="G3", profession1ID=171, profession1Name="Alchemy", profession1Rank=210, profession2ID=182, profession2Name="Herbalism", profession2Rank=225 }, { guid="G1" } }
+C_Club = { GetGuildClubId = function() return 7 end, GetClubMembers = function() return {1,2,3} end, GetMemberInfo = function(_, i) return CLUB[i] end }
+MYPROFS = { { "Mining", 1, 120, 150, 0, 0, 186 } }
+function GetProfessions() return MYPROFS[1] and 1, nil, nil, nil, nil, nil end
+function GetProfessionInfo(i) return unpack(MYPROFS[i]) end
+UnitNameUnmodified = function() return "Annie", "Oak" end""")
+ev("NOW = NOW + 120"); scan(R[0] % 34, R[1], R[2] % 42, R[3])
+check("game's guild list read", profs("G3", "Cid").list[1].id == 171 and profs("G3", "Cid").list[2].r == 225 and profs("G3", "Cid").src == "game")
+check("no professions means unknown, not none", profs("G5", "Eve") is None)
+ev("GuildChronicleArmoury = { t = NOW, guilds = { ['Thunder Hooves'] = { ['Bob'] = { t = 5, ilvl = 61, spec = 'Fury 31', list = { { id=202, r=280, m=300, s='Gnomish Engineer' } }, sec = { { id=185, r=300, m=300 } } }, ['Eve'] = { t = NOW, list = {} } } } }")
+b = profs("G2", "Bob")
+check("newest rank, with the armoury's extras", b.list[1].r == 290 and b.list[1].m == 300 and b.list[1].s == "Gnomish Engineer" and b.sec[1].id == 185)
+check("known to have none", len(list(profs("G5", "Eve").list)) == 0)
+ev("GuildChronicleArmoury.guilds['Thunder Hooves'].Bob.t = NOW + 5")
+check("fresher armoury wins", profs("G2", "Bob").list[1].r == 280 and profs("G2", "Bob").src == "armoury")
+
+ev("timers = {}"); G.GuildChronicle.profEvents.scripts.OnEvent(None, "PLAYER_LOGIN"); drain()
+wire = lambda: [(w[1], w[2], w[3]) for w in ev("WIRE").values()]
+check("says hello and shares own skills", wire()[0][:2] == ("H", "GUILD") and wire()[1][0] == "P;186:120:150:;")
+check("own skills stored", profs("G1", "Annie Oak").src == "addon")
+ev("WIRE = {}"); G.GuildChronicle.profEvents.scripts.OnEvent(None, "SKILL_LINES_CHANGED"); drain()
+check("unchanged skills not resent", len(wire()) == 0)
+ev("MYPROFS[1][3] = 121"); G.GuildChronicle.profEvents.scripts.OnEvent(None, "SKILL_LINES_CHANGED"); drain()
+check("skill-up shared", wire()[-1][0] == "P;186:121:150:;")
+msg("P;197:300:300:Shadoweave Tailoring;185:40:75:", "Eve-Realm")
+check("guildmate's skills received", profs("G5", "Eve").list[1].s == "Shadoweave Tailoring" and profs("G5", "Eve").sec[1].r == 40)
+msg("P;9999:300:300:;junk;;~~", "Eve"); msg("P", "Eve"); msg("", "Eve")
+check("junk survives", len(list(profs("G5", "Eve").list)) == 0)
+n0 = ev("(function() local n=0 for _ in pairs(GuildChronicle.Guild().profs) do n=n+1 end return n end)()")
+msg("P;197:300:300:;", "Stranger Danger")
+check("strangers ignored", ev("(function() local n=0 for _ in pairs(GuildChronicle.Guild().profs) do n=n+1 end return n end)()") == n0)
+
+# guild crafters
+check("members can't choose", ev(W+"Designate(202, 'G2')") is False and crafter(202) is None)
+ev("MYRANK = {'Officer', 1}; WIRE = {}")
+check("officers can", ev(W+"Designate(202, 'G2')") is True and crafter(202) == "Bob"); drain()
+check("choice sent to the guild", wire()[0][0].startswith("D;202~G2~Bob~") and wire()[0][1] == "GUILD")
+check("choice logged", last("k") == "craft" and ev(W+"Describe(GuildChronicle.Guild().log[#GuildChronicle.Guild().log])") == "Bob was named Guild Engineer by Annie Oak")
+now = ev("NOW")
+msg("D;202~G5~Eve~%d~Eve" % (now + 50), "Eve")
+check("not believed from a member", crafter(202) == "Bob")
+msg("D;202~G3~Cid~%d~Bob" % (now - 50), "Bob")
+check("older decision loses", crafter(202) == "Bob")
+msg("D;202~G3~Cid~%d~Bob;171~G3~Cid~%d~Bob" % (now + 50, now + 50), "Bob")
+check("newer decision wins, several at once", crafter(202) == "Cid" and crafter(171) == "Cid")
+msg("D;202~G2~Bob~%d~Bob" % (now + 9999999), "Bob")
+check("far-future date refused", crafter(202) == "Cid")
+check("replacing a decision from a fast clock", ev(W+"Designate(202, 'G2')") is True and crafter(202) == "Bob")
+check("take a title away", ev(W+"Designate(171, nil)") is True and crafter(171) is None and last("k") == "craftoff")
+msg("D;171~G3~Cid~%d~Bob" % (now + 50), "Bob")
+check("removal isn't undone by old news", crafter(171) is None)
+drain(20); ev("WIRE = {}"); msg("H", "Eve"); msg("H", "Eve"); drain(10)
+check("newcomer answered once, privately", [w[0][0] for w in wire()] == ["P", "D"] and all(w[1:] == ("WHISPER", "Eve") for w in wire()))
+ev("for _, p in ipairs(GuildChronicle.PROFS) do GuildChronicle.Guild().crafters[p.id] = { id = 'Player-1234-0ABCDEF0', name = 'Averylongfirst Averylongsurname', t = NOW, by = 'Averylongfirst Averylongsurname' } end; GuildChronicle.outbox[1] = nil; WIRE = {}; KEEP = GuildChronicle.Guild().crafters")
+ev(W+"SendCrafters('GUILD')"); drain(20)
+check("messages fit the 255 limit", len(wire()) > 1 and all(len(w[0]) <= 255 for w in wire()) and sum(w[0].count(";") for w in wire()) == 12)
+ev("GuildChronicle.Guild().crafters = {}; WIRE = {}; WIRERESULT = 3; "+W+"Designate(202, 'G2')"); drain(3); ev("WIRERESULT = 0"); drain(3)
+check("throttled message retried", wire()[-1][0].startswith("D;202~G2") and ev("#"+W+"outbox") == 0)
+
+ev(UIX+"page.sideTab:Click(); "+UIX+"ShowTab('members')")
+row = lambda i: ev(UIX+"memberList.rows[%d]" % i)
+ev(UIX+"memberFilter = 202; "+UIX+"memberSort = 'prof'; "+UIX+"Refresh()")
+check("filter by profession", ev("#"+UIX+"memberList.data") == 1 and "Guild Engineer" in row(1).prof.text and "280" in row(1).prof.text)
+ev(UIX+"memberFilter = 'all'; "+UIX+"Refresh()")
+check("sort puts guild crafters first", row(1).member.name == "Bob" and row(2).member.name == "Cid")
+ev(UIX+"search = 'alchemy'; "+UIX+"Refresh()")
+check("search by profession", ev("#"+UIX+"memberList.data") == 1 and row(1).member.name == "Cid")
+ev(UIX+"search = ''; "+UIX+"Refresh()")
+ev("""TIP = {}; GameTooltip.AddLine = function(_, t) TIP[#TIP+1] = t end
+function MenuNode() local n = { kids = {} }
+  function n:CreateTitle(t) self.kids[#self.kids+1] = { t = t } end
+  function n:CreateButton(t) local b = MenuNode(); b.t = t; self.kids[#self.kids+1] = b; return b end
+  function n:CreateCheckbox(t, get, set) self.kids[#self.kids+1] = { t = t, get = get, set = set } end
+  return n end
+MenuUtil = { CreateContextMenu = function(o, fn) MENU = MenuNode(); fn(o, MENU) end }""")
+ev(UIX+"memberList.rows[1].scripts.OnEnter("+UIX+"memberList.rows[1])")
+tip = "\n".join(ev("TIP").values())
+check("tooltip has skills, spec and stats", all(x in tip for x in ("Guild Engineer", "Engineering 280/300 - Gnomish Engineer", "Cooking 300/300", "Item level 61", "Fury 31")))
+ev(UIX+"memberList.rows[2]:Click()")
+check("menu offers their own professions first", [k.t for k in ev("MENU.kids").values()] == ["Cid", "Guild Alchemist", "Guild Herbalist", "Other professions"])
+ev("MENU.kids[2].set()")
+check("menu gives the title", crafter(171) == "Cid" and ev("MENU.kids[2].get()") is True)
+ev("MENU.kids[2].set()")
+check("menu takes it back", crafter(171) is None)
+ev("MYRANK = {'Member', 3}; "+UIX+"memberList.rows[2]:Click()")
+check("members see why not", len(list(ev("MENU.kids"))) == 2)
+check("roster not polluted", ev("GuildChronicle.Guild().roster.G2.profs == nil and rawget(GuildChronicle.Guild().roster.G2, 'titles') == nil"))
+ev("NOW = NOW + 120"); scan(R[0] % 34, R[2] % 42, R[3], '{name="Fay", rank="Member", ri=3, lvl=9, guid="G9", online=true}')
+check("crafter who left no longer shown", crafter(202) is None and ev("GuildChronicle.Guild().profs.G2 == nil"))
+
+# the Armoury helper, against a pretend API
+sys.path.insert(0, os.path.join(ROOT, "tools")); import armoury, tempfile
+SV = 'GuildChronicleDB = {\n["settings"] = {\n["label"] = "SP",\n},\n["guilds"] = {\n["Thunder \\"X\\" Hooves"] = {\n["log"] = {\n{\n["to"] = "a } { brace",\n},\n},\n["roster"] = {\n["G"] = {\n},\n},\n},\n["Second"] = {\n},\n},\n["other"] = {\n},\n}\n'
+check("guild names from saved data", armoury.guild_names(SV) == ['Thunder "X" Hooves', "Second"])
+CH = "/profile/wow/character/bob-tëst"
+calls = []
+PAGES = {"/data/wow/guild/thunder-hooves/roster": {"members": [
+            {"character": {"name": "Bob", "surname": "Tëst", "id": 1, "slug": "bob-tëst", "level": 60}},
+            {"character": {"name": "Low", "surname": "Level", "id": 2, "slug": "low-level", "level": 5}},
+            {"character": {"name": "Private", "surname": "Person", "id": 3, "slug": "private-person", "level": 60}}]},
+    CH: {"level": 60, "last_login_timestamp": 1799990000000, "equipped_item_level": 63},
+    CH + "/professions": {"primaries": [{"profession": {"id": 202, "name": "Engineering"}, "skill_points": 300, "max_skill_points": 300, "specialization": {"name": "Gnomish Engineer"}},
+            {"profession": {"id": 186}, "tiers": [{"skill_points": 275, "max_skill_points": 300, "tier": {"id": 1}}]}]},
+    CH + "/specializations": {"specialization_groups": [{"is_active": False}, {"is_active": True, "specializations": [{"specialization_name": "Arms", "spent_points": 20}, {"specialization_name": "Fury", "spent_points": 31}]}]},
+    CH + "/statistics": {"health": 4200, "power": 100, "power_type": {"name": "Rage"}, "armor": {"base": 1, "effective": 5100}, "strength": {"base": 100, "effective": 210}}}
+get = lambda p: (calls.append(p), PAGES.get(p))[1]
+data, cache = armoury.fetch(get, ["Thunder Hooves", "Gone"], {}, 1800000000, lambda s: None)
+check("helper picks out one member", list(data["Thunder Hooves"]) == ["Bob Tëst"] and "Gone" not in data and not any("low-level" in c for c in calls))
+calls.clear(); armoury.fetch(get, ["Thunder Hooves"], cache, 1800000100, lambda s: None)
+check("unchanged characters not fetched again", len(calls) == 3)
+with tempfile.TemporaryDirectory() as d:
+    os.makedirs(os.path.join(d, "Interface", "AddOns")); armoury.save(d, data, 1800000000)
+    src = open(os.path.join(d, "Interface", "AddOns", "GuildChronicle_Armoury", "Data.lua"), encoding="utf-8").read()
+lua.execute(src)
+a = ev("GuildChronicle.Armoury('Bob Tëst')")
+check("file loads in the game's Lua", a.ilvl == 63 and a.spec == "Fury 31, Arms 20" and a.list[2].r == 275 and a.sec[1] is None and a.stats[1] == "Health 4,200, Rage 100, Armor 5,100" and a.stats[2] == "Str 210")
+check("names can't break out of the file", ev('(%s)' % armoury.lua('x"] = os |cff\n\\')) == 'x"] = os |cff\n\\')
+
 n = ev("#CommunitiesFrame.kids"); G.GuildTabs.watcher.scripts.OnEvent(None, "ADDON_LOADED", "Blizzard_Communities")
 check("attaches once", ev("#CommunitiesFrame.kids") == n)
 ev("IN_GUILD = false; PRINTED = {}; "+UIX+"Open()")
