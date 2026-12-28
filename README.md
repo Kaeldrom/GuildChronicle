@@ -1,10 +1,10 @@
 # Guild Chronicle
 
-A World of Warcraft: Forever addon that keeps a history of your guild. It adds one **Guild Chronicle** tab to the side of the Guild & Communities window, with four pages:
+A World of Warcraft: Forever addon that keeps a history of your guild. It adds one **Guild Chronicle** tab to the side of the Guild & Communities window, with three pages, and turns the window's **Roster** tab into a better member list:
 
 - **Dashboard**: members, joins, departures, levels gained, active members and average level, with charts by day, level and class. Pick a period: since you were last on, 24 hours, 7 days or 30 days. **Who levelled up** lists everyone who gained levels, with a one-click gz in guild chat for one person or everyone.
 - **Activity**: a searchable log of joins, leaves, kicks, promotions, demotions, level-ups, note changes and message-of-the-day changes.
-- **Members**: everyone in the guild, when they were last seen, and their professions, and filters for each profession and for people away 14 days or more. Drag the column edges to resize them. Officers can click someone to make them the **Guild Engineer**, **Guild Alchemist** and so on.
+- **Roster**: everyone in the guild, when they were last seen and their professions, with filters for each profession and for people away 14 days or more. Drag the column edges to resize them. Officers can click someone to make them the **Guild Engineer**, **Guild Alchemist** and so on. The **Blizzard's roster** button brings back the original for promoting, removing and editing notes.
 - **Raid SP**: a simple points ledger for raid loot. Award the raid, charge a drop to a player, apply decay, undo mistakes, announce standings and export as text.
 
 ## Good to know
@@ -19,9 +19,12 @@ The newest of these is shown, and the tooltip says which:
 
 1. Guildmates who also run Guild Chronicle share their own skills automatically.
 2. The game's own guild list, where it includes professions.
-3. The Armoury, if you set it up.
+3. Blizzard's Armoury, if an officer has set it up.
 
-Addons can't reach the internet, so the Armoury needs a small helper on your PC ([Python 3](https://www.python.org/downloads/), Windows). In the `GuildChronicle` folder run:
+Addons can't reach the internet, so the Armoury arrives in one of two ways:
+
+- **Connect**, in [Guild Recruiter](https://github.com/Kaeldrom/GuildRecruiter), for guilds with a shared server. It also carries guild crafter titles, so officers never need to be online together.
+- **Your own small helper** on your PC ([Python 3](https://www.python.org/downloads/), Windows), described here. In the `GuildChronicle` folder run:
 
 `python tools/armoury.py setup`
 
@@ -31,7 +34,7 @@ It walks you through getting a free API key from Blizzard, then fetches your gui
 
 ## Guild crafters
 
-Only officers can choose them: the Guild Master, ranks with "officer" in the name, and ranks that can use officer chat. Choices reach guildmates who have the addon when an officer who has it is online.
+Only officers can choose them: the Guild Master, ranks with "officer" in the name, and ranks that can use officer chat. Choices reach guildmates who have the addon when an officer who has it is online, or through Connect.
 
 ## Install
 
@@ -43,6 +46,7 @@ Only officers can choose them: the Guild Master, ranks with "officer" in the nam
 | Command | What it does |
 |---|---|
 | `/gch` or `/chronicle` | Open Guild Chronicle |
+| `/gch roster` | Open the Roster |
 | `/gch label <name>` | Rename the points (default SP) |
 | `/gch quality <0-5>` | Lowest loot quality recorded in raids (3 = rare, 4 = epic) |
 | `/gch levels all` or `milestones` | Which level-ups go in the activity log |

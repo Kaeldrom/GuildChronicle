@@ -4,8 +4,8 @@
 ## Author: Kaeldrom
 ## Version: 2.2.0
 ## IconTexture: Interface\Icons\INV_Misc_Book_09
-## SavedVariables: GuildChronicleDB
-## OptionalDeps: GuildChronicle_Armoury
+## SavedVariables: GuildChronicleDB, GuildChronicleOut
+## OptionalDeps: GuildChronicle_Armoury, GuildSync_Data
 
 GuildTabs.lua
 Core.lua

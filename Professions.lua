@@ -1,7 +1,8 @@
 -- Who knows which profession, and who the guild's chosen crafters are.
 -- Three sources, newest first: guildmates running this addon, the game's own guild list, and the Armoury
 -- (GuildChronicle_Armoury\Data.lua, written by tools/armoury.py because addons can't reach the internet).
--- One officer with the Armoury file is enough: it is passed on to every guildmate with the addon.
+-- The Armoury also arrives through the guild's shared database, for officers who use Guild Recruiter's Connect
+-- (GuildSync_Data\Data.lua). One officer with either is enough: it is passed on to every guildmate with the addon.
 local GC = GuildChronicle
 local PREFIX = "GuildChron1"
 
@@ -106,16 +107,37 @@ local function setAddon(g, id, list, sec)
 end
 
 ---------------------------------------------------------------- source 3: the Armoury file
-local arm, armFor, armOf
+local readList
+-- The shared database's rows for this guild: fn(app, kind, key, time, data)
+local function eachShared(fn)
+    local d = GuildSyncData
+    if type(d) ~= "table" or type(d.rows) ~= "table" or not d.guild or d.guild ~= GC.GuildName() then return end
+    for _, row in ipairs(d.rows) do
+        local app, kind, key, t, rest = tostring(row):match("^(%a+);(%a+);([^;]*);(%d+);(.*)$")
+        if app then fn(app, kind, key, tonumber(t), rest) end
+    end
+end
+
+local arm, armFor, armOf, armShared
 local function fromFile(name)
-    local data = GuildChronicleArmoury
+    local data, shared = GuildChronicleArmoury, GuildSyncData
     local guild = GC.GuildName()
-    if type(data) ~= "table" or type(data.guilds) ~= "table" or not guild then return nil end
-    if armOf ~= data or armFor ~= guild then
-        arm, armOf, armFor = {}, data, guild
-        for n, c in pairs(data.guilds[guild] or {}) do
+    if not guild then return nil end
+    if not arm or armOf ~= data or armFor ~= guild or armShared ~= shared then
+        arm, armOf, armFor, armShared = {}, data, guild, shared
+        eachShared(function(app, _, key, at, rest)
+            if app ~= "prof" then return end
+            local _, seen, list, sec, ilvl, spec, stats = strsplit("~", rest)
+            if not stats then return end
+            local lines = {}
+            for l in stats:gmatch("[^;]+") do lines[#lines + 1] = l end
+            arm[GC.Key(key)] = { t = tonumber(seen) or at, at = at, list = readList(list), sec = readList(sec),
+                                 ilvl = tonumber(ilvl), spec = spec ~= "" and spec or nil, stats = lines }
+        end)
+        for n, c in pairs(type(data) == "table" and type(data.guilds) == "table" and data.guilds[guild] or {}) do
             c.at = c.at or data.t or 0      -- when this row last changed
-            arm[GC.Key(n)] = c
+            local k = GC.Key(n)
+            if not arm[k] or c.at > arm[k].at then arm[k] = c end
         end
     end
     return arm[GC.Key(name)]
@@ -140,8 +162,9 @@ local function newest(g)
 end
 
 function GC.ArmouryTime(g)
-    local d = GuildChronicleArmoury
-    local t = math.max(type(d) == "table" and tonumber(d.t) or 0, g and newest(g) or 0)
+    local d, s = GuildChronicleArmoury, GuildSyncData
+    local t = math.max(type(d) == "table" and tonumber(d.t) or 0, g and newest(g) or 0,
+        type(s) == "table" and s.guild == GC.GuildName() and tonumber(s.t) or 0)
     return t > 0 and t or nil
 end
 
@@ -356,7 +379,7 @@ function GC.SendArmoury(chan, target, since, ownOnly)
     end
 end
 
-local function readList(s)
+function readList(s)
     local list = {}
     for item in (s or ""):gmatch("[^,]+") do
         local id, r, m, spec = item:match("^(%d+):(%d+):(%d+):?(.*)$")
@@ -416,6 +439,32 @@ function GC.OnAddonMessage(prefix, text, chan, sender)
     end
 end
 
+---------------------------------------------------------------- the shared database: guild crafters
+function GC.ImportCrafters(g)
+    eachShared(function(app, _, key, t, rest)
+        local prof = tonumber(key)
+        if app ~= "title" or not prof or not BY_ID[prof] or t > GC.Now() + 600 then return end
+        local who, name, by = strsplit("~", rest)
+        if by then apply(g, prof, who ~= "" and who or nil, name ~= "" and name or nil, t, by) end
+    end)
+end
+
+-- What the database doesn't have yet, saved at logout for Connect to pick up.
+function GC.ExportCrafters()
+    GuildChronicleOut = nil
+    local guild = GC.officerOf
+    local g = guild and GC.db and GC.db.guilds[guild]
+    if not g or not g.crafters or type(GuildSyncData) ~= "table" then return end
+    local have, out = {}, {}
+    eachShared(function(app, _, key, t) if app == "title" then have[tonumber(key)] = t end end)
+    for prof, c in pairs(g.crafters) do
+        if c.t > (have[prof] or -1) then
+            out[#out + 1] = string.format("GS1;%s;title;T;%d;%d;%s~%s~%s", guild, prof, c.t, clean(c.id), clean(c.name), clean(c.by))
+        end
+    end
+    GuildChronicleOut = out
+end
+
 ---------------------------------------------------------------- events
 local greeted, tries = nil, 0
 -- Needs the guild name and roster, which arrive a little after logging in.
@@ -428,6 +477,8 @@ local function hello()
     end
     if greeted == name then return end
     greeted = name
+    GC.ImportCrafters(g)
+    if GC.CanDesignate() then GC.officerOf = name end      -- the guild name is already gone when the game saves
     push("H;" .. string.format("%d", newest(g)), "GUILD")
     GC.SendProfs("GUILD")
     GC.SendCrafters("GUILD")
@@ -450,8 +501,10 @@ f:SetScript("OnEvent", function(_, event, ...)
     elseif event == "PLAYER_LOGIN" then
         if C_ChatInfo and C_ChatInfo.RegisterAddonMessagePrefix then C_ChatInfo.RegisterAddonMessagePrefix(PREFIX) end
         C_Timer.After(15, hello)
+    elseif event == "PLAYER_LOGOUT" then
+        GC.ExportCrafters()
     elseif event == "PLAYER_GUILD_UPDATE" then
         if greeted and GC.GuildName() and GC.GuildName() ~= greeted then tries = 0; C_Timer.After(15, hello) end
     end
 end)
-for _, e in ipairs({ "PLAYER_LOGIN", "CHAT_MSG_ADDON", "SKILL_LINES_CHANGED", "PLAYER_GUILD_UPDATE" }) do f:RegisterEvent(e) end
+for _, e in ipairs({ "PLAYER_LOGIN", "CHAT_MSG_ADDON", "SKILL_LINES_CHANGED", "PLAYER_GUILD_UPDATE", "PLAYER_LOGOUT" }) do f:RegisterEvent(e) end

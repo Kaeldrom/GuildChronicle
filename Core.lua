@@ -826,6 +826,8 @@ SlashCmdList.GUILDCHRONICLE = function(msg)
     local S = GC.S()
     if cmd == "" or cmd == "show" then
         if GC.UI then GC.UI.Open() end
+    elseif cmd == "roster" or cmd == "members" then
+        if GC.UI then GC.UI.Open("members") end
     elseif cmd == "label" and rest ~= "" then
         S.label = rest:sub(1, 12); GC.Print("Points are now called " .. S.label .. ".")
         if GC.UI then GC.UI.Refresh() end
@@ -841,7 +843,7 @@ SlashCmdList.GUILDCHRONICLE = function(msg)
     elseif cmd == "scan" then
         GC.RequestRoster(); GC.RequestEventLog(); GC.Print("Checking the roster and guild log...")
     else
-        GC.Print("/gch - open | /gch label <name> | /gch quality <0-5> | /gch levels all|milestones | "
+        GC.Print("/gch - open | /gch roster | /gch label <name> | /gch quality <0-5> | /gch levels all|milestones | "
             .. "/gch summary on|off | /gch charges on|off | /gch scan")
     end
 end

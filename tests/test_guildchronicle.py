@@ -92,6 +92,7 @@ DEFAULT_CHAT_FRAME = { AddMessage = function(self, m) PRINTED[#PRINTED+1] = m en
 GameTooltip = CreateFrame("Frame")
 SlashCmdList = {}
 function issecretvalue(v) return false end
+function strsplit(d, s) local t = {}; for x in (s .. d):gmatch("(.-)" .. d) do t[#t+1] = x end return unpack(t) end
 
 ERR_GUILD_JOIN_S = "%s has joined the guild."
 ERR_GUILD_LEAVE_S = "%s has left the guild."
@@ -365,13 +366,28 @@ check("chat scroll bar restored on close", ev("CommunitiesFrame.Chat.ScrollBar.s
 check("same-mode Blizzard tab closes our page", ev("not GuildChronicleFrame:IsShown() and CommunitiesFrame.ChatTab:GetChecked() and not "+UIX+"page.sideTab:GetChecked()"))
 ev(UIX+"page.sideTab:Click()"); ev("CommunitiesFrame.RosterTab:Click()")
 check("other Blizzard tab closes our page", ev("not GuildChronicleFrame:IsShown() and CommunitiesFrame.RosterTab:GetChecked() and not CommunitiesFrame.ChatTab:GetChecked()"))
+RF = "GuildChronicleRosterFrame:IsShown()"
+check("Roster shows our member list", ev(RF) and ev(UIX+"roster.pages.members:IsShown()") and not ev("GuildChronicle.UI.page.sideTab:GetChecked()"))
+check("no side tab of its own", ev(UIX+"roster.sideTab") is None)
+ev("CommunitiesFrame:UpdateCommunitiesTabs()"); check("stays when Blizzard refreshes", ev(RF+" and CommunitiesFrame.RosterTab:GetChecked()"))
+ev("CommunitiesFrame.ChatTab:Click()"); check("Chat closes it", not ev(RF) and ev("CommunitiesFrame.ChatTab:GetChecked()"))
+ev(UIX+"page.sideTab:Click(); "+UIX+"tiles.members.scripts.OnClick()")
+check("dashboard opens it, over any Blizzard tab", ev(RF+" and not GuildChronicleFrame:IsShown() and CommunitiesFrame.RosterTab:GetChecked() and not CommunitiesFrame.ChatTab:GetChecked()"))
+ev("CommunitiesFrame.ChatTab:Click()"); check("and Chat still comes back", not ev(RF) and ev("CommunitiesFrame.ChatTab:GetChecked()"))
+ev("CommunitiesFrame.RosterTab:Click(); "+UIX+"BlizzardRoster()")
+check("Blizzard's own roster on request, remembered", not ev(RF) and ev(UIX+"roster.back:IsShown() and GuildChronicle.S().blizzardRoster and CommunitiesFrame.RosterTab:GetChecked()"))
+ev("CommunitiesFrame.ChatTab:Click()"); check("the way back only shows on Roster", not ev(UIX+"roster.back:IsShown()"))
+ev("CommunitiesFrame.RosterTab:Click()"); check("still Blizzard's", not ev(RF) and ev(UIX+"roster.back:IsShown()"))
+ev(UIX+"roster.back:Click()"); check("and back to ours", ev(RF) and not ev(UIX+"roster.back:IsShown()"))
+ev("CommunitiesFrame.isGuild = false; CommunitiesFrame:UpdateCommunitiesTabs()"); check("a community keeps Blizzard's roster", not ev(RF))
+ev("CommunitiesFrame.isGuild = true; CommunitiesFrame:UpdateCommunitiesTabs(); SlashCmdList.GUILDCHRONICLE('roster')"); check("/gch roster", ev(RF))
 ev(UIX+"page.sideTab:Click(); CommunitiesFrame.isGuild = false; CommunitiesFrame:UpdateCommunitiesTabs()")
 check("hidden for a community", ev("not GuildChronicleFrame:IsShown() and not "+UIX+"page.sideTab:IsShown()"))
 ev("CommunitiesFrame.isGuild = true; CommunitiesFrame:UpdateCommunitiesTabs(); "+UIX+"page.sideTab:Click()")
 for k in ("24h", "7d", "30d", "login"):
     ev("GuildChronicle.S().range = '%s'; %sRefresh()" % (k, UIX))
     check("dashboard renders " + k, ev(UIX+"tiles.levels.value:GetText()") == str(int(stat("levels", k))))
-for tab in ("activity", "members", "loot"):
+for tab in ("activity", "loot"):
     ev(UIX+"ShowTab('%s')" % tab)
     check("tab %s renders" % tab, ev(UIX+"pages.%s:IsShown()" % tab))
 check("loot tab label", ev(UIX+"tabs.loot:GetText()") == "Raid DKP")
@@ -381,11 +397,11 @@ ev(UIX+"filter = 'ranks'")
 check("filter ranks", ev("(function() for _, e in ipairs("+UIX+"ActivityData(GuildChronicle.Guild())) do if GuildChronicle.KINDS[e.k].cat ~= 'ranks' then return false end end return true end)()"))
 ev(UIX+"filter = 'all'; "+UIX+"search = 'dee'")
 check("search", "Dee" in ev("GuildChronicle.Describe("+UIX+"ActivityData(GuildChronicle.Guild())[1])"))
-ev(UIX+"search = ''; "+UIX+"ShowTab('members')")
-check("members summary", "4 members" in ev(UIX+"foot:GetText()"))
+ev(UIX+"search = ''; "+UIX+"roster:Open()")
+check("members summary", "4 members" in ev(UIX+"rosterFoot:GetText()"))
 ev("GuildChronicle.Guild().roster.G2.seen = NOW - 20*86400; "+UIX+"memberFilter = 'away'; "+UIX+"Refresh()")
 check("inactive filter", ev("#"+UIX+"memberList.data") == 1 and ev(UIX+"memberList.data[1].name") == "Bob")
-ev(UIX+"memberFilter = 'all'; "+UIX+"ShowTab('loot')")
+ev(UIX+"memberFilter = 'all'; "+UIX+"page:Open('loot')")
 check("standings shown", ev(UIX+"standList.rows[1].name:GetText()") == "Player29")
 ev(UIX+"standList.rows[1]:Click()")
 check("select name", ev(UIX+"pickedName") == "Player29")
@@ -460,7 +476,7 @@ check("messages fit the 255 limit", len(wire()) > 1 and all(len(w[0]) <= 255 for
 ev("GuildChronicle.Guild().crafters = {}; WIRE = {}; WIRERESULT = 3; "+W+"Designate(202, 'G2')"); drain(3); ev("WIRERESULT = 0"); drain(3)
 check("throttled message retried", wire()[-1][0].startswith("D;202~G2") and ev("#"+W+"outbox") == 0)
 
-ev(UIX+"page.sideTab:Click(); "+UIX+"ShowTab('members')")
+ev(UIX+"roster:Open()")
 row = lambda i: ev(UIX+"memberList.rows[%d]" % i)
 ev(UIX+"memberFilter = 202; "+UIX+"memberSort = 'prof'; "+UIX+"Refresh()")
 check("filter by profession", ev("#"+UIX+"memberList.data") == 1 and "Guild Engineer" in row(1).prof.text and "280" in row(1).prof.text)
@@ -480,13 +496,13 @@ ev(UIX+"memberList.rows[1].scripts.OnEnter("+UIX+"memberList.rows[1])")
 tip = "\n".join(ev("TIP").values())
 check("tooltip has skills, spec and stats", all(x in tip for x in ("Guild Engineer", "Engineering 280/300 - Gnomish Engineer", "Cooking 300/300", "Item level 61", "Fury 31")))
 ev(UIX+"memberList.rows[2]:Click()")
-check("menu offers their own professions first", [k.t for k in ev("MENU.kids").values()] == ["Cid", "Guild Alchemist", "Guild Herbalist", "Other professions"])
-ev("MENU.kids[2].set()")
-check("menu gives the title", crafter(171) == "Cid" and ev("MENU.kids[2].get()") is True)
-ev("MENU.kids[2].set()")
+check("menu offers their own professions first", [k.t for k in ev("MENU.kids").values()] == ["Cid", "Promote, notes, remove...", "Guild Alchemist", "Guild Herbalist", "Other professions"])
+ev("MENU.kids[3].set()")
+check("menu gives the title", crafter(171) == "Cid" and ev("MENU.kids[3].get()") is True)
+ev("MENU.kids[3].set()")
 check("menu takes it back", crafter(171) is None)
 ev("MYRANK = {'Member', 3}; "+UIX+"memberList.rows[2]:Click()")
-check("members see why not", len(list(ev("MENU.kids"))) == 2)
+check("members see why not", len(list(ev("MENU.kids"))) == 3)
 check("roster not polluted", ev("GuildChronicle.Guild().roster.G2.profs == nil and rawget(GuildChronicle.Guild().roster.G2, 'titles') == nil"))
 ev("NOW = NOW + 120"); scan(R[0] % 34, R[2] % 42, R[3], '{name="Fay", rank="Member", ri=3, lvl=9, guid="G9", online=true}')
 check("crafter who left no longer shown", crafter(202) is None and ev("GuildChronicle.Guild().profs.G2 == nil"))
@@ -532,6 +548,18 @@ msg("A;G2~1~%d~202:9:9:~~~" % ev("NOW + 99999"), "Bob"); msg("A;G2~x", "Bob"); m
 check("bad rows ignored", profs("G2", "Bob").list[1].r == 300 and ev("GuildChronicle.Guild().profs.NOBODY == nil"))
 ev("MYRANK = {'Officer', 1}; NOW = NOW + 100; WIRE = {}"); msg("H;%d" % ev("NOW - 185"), "Cid"); drain(12)
 check("newcomer gets only what they missed", [w[0][:5] for w in wire() if w[0][0] == "A"] == ["A;G3~"] and all(w[2] == "Cid" for w in wire()))
+
+# the shared database
+now = ev("NOW"); ev("KEEP = GuildChronicleArmoury; GuildChronicleArmoury = nil; GuildChronicle.Guild().crafters = {}; MYRANK = {'Officer', 1}; GuildChronicle.Guild().profs = {}")
+ev("GuildSyncData = { t = %d, guild = 'Thunder Hooves', rows = { 'prof;A;bob;%d;Bob~%d~202:222:225:Gnomish Engineer~185:9:75:~55~Fury 31, Arms 3~Health 1, Rage 2;Str 3', 'title;T;202;%d;G2~Bob~Korix', 'recruit;C;x;1;X~y', 'junk' } }" % (now, now - 60, now - 500, now - 100))
+b = profs("G2", "Bob")
+check("professions from the database", b.list[1].r == 222 and b.list[1].s == "Gnomish Engineer" and b.src == "armoury" and ev(W+"Armoury(GuildChronicle.Guild(), 'G2', 'Bob').stats[2]") == "Str 3")
+ev(W+"ImportCrafters(GuildChronicle.Guild())"); check("titles from the database", crafter(202) == "Bob")
+ev("GuildChronicle.officerOf = 'Thunder Hooves'; "+W+"Designate(171, 'G3')"); G.GuildChronicle.profEvents.scripts.OnEvent(None, "PLAYER_LOGOUT")
+check("only new titles go out", ev("#GuildChronicleOut") == 1 and ev("GuildChronicleOut[1]").startswith("GS1;Thunder Hooves;title;T;171;") and ev("GuildChronicleOut[1]").endswith("G3~Cid~Annie Oak"))
+ev("GuildSyncData = { t = 1, guild = 'Other Guild', rows = GuildSyncData.rows }"); check("another guild's data is ignored", profs("G2", "Bob") is None)
+ev("GuildSyncData = nil"); G.GuildChronicle.profEvents.scripts.OnEvent(None, "PLAYER_LOGOUT"); check("nothing saved without Connect", ev("GuildChronicleOut") is None)
+ev("GuildChronicleArmoury = KEEP; GuildChronicle.Guild().crafters = {}; drainx = nil"); drain(10)
 
 # resizing columns
 widths = lambda: [int(v) for v in ev(UIX+"ColWidths()").values()]

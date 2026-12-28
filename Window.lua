@@ -1,4 +1,5 @@
--- Guild Chronicle's page in the guild window: Dashboard, Activity, Members and Raid points.
+-- Guild Chronicle's pages in the guild window: Dashboard, Activity and Raid points behind its own side tab, and the
+-- member list in place of Blizzard's Roster.
 local GC = GuildChronicle
 local T = GuildTabs
 if not GC.PROFS then      -- updated while the game was running: it only notices new files after a restart
@@ -27,13 +28,12 @@ end
 local page = T.NewPage({
     name = "Guild Chronicle", frameName = "GuildChronicleFrame", order = 10,
     icon = "Interface\\Icons\\INV_Misc_Book_09",
-    tabs = { { "dash", "Dashboard" }, { "activity", "Activity" }, { "members", "Members" }, { "loot", "Raid SP" } },
+    tabs = { { "dash", "Dashboard" }, { "activity", "Activity" }, { "loot", "Raid SP" } },
     onShow = function() GC.RequestRoster(); GC.RequestEventLog() end,
     build = function(p)
         UI.tabs, UI.pages, UI.foot = p.tabs, p.pages, p.foot
         UI.BuildDash(p.pages.dash)
         UI.BuildActivity(p.pages.activity)
-        UI.BuildMembers(p.pages.members)
         UI.BuildLoot(p.pages.loot)
     end,
     refresh = function(p)
@@ -41,12 +41,39 @@ local page = T.NewPage({
         p:SetTabText("loot", "Raid " .. GC.S().label)
         if p.tab == "dash" then UI.RefreshDash(g)
         elseif p.tab == "activity" then UI.RefreshActivity(g)
-        elseif p.tab == "members" then UI.RefreshMembers(g)
         else UI.RefreshLoot(g) end
     end,
 })
 UI.page = page
-function UI.Refresh() page:Refresh() end
+
+local roster = T.NewPage({
+    name = "Roster", frameName = "GuildChronicleRosterFrame", order = 11, covers = "RosterTab",
+    tabs = { { "members", "Roster" } },
+    coverOff = function() return GC.S().blizzardRoster end,
+    backLabel = "Guild Chronicle roster", onBack = function() GC.S().blizzardRoster = nil end,
+    onShow = function() GC.RequestRoster() end,
+    build = function(p)
+        UI.rosterFoot = p.foot
+        UI.BuildMembers(p.pages.members)
+        local b = button(p.frame, "Blizzard's roster", 120, function() UI.BlizzardRoster() end)
+        b:SetPoint("BOTTOMLEFT", p.inset, "TOPLEFT", 4, 7)
+        tooltip(b, function(_, tt)
+            tt:AddLine("Blizzard's roster")
+            tt:AddLine("For promoting, removing, editing notes and guild control. A button there brings you back.", 1, 1, 1, true)
+        end)
+    end,
+    refresh = function() UI.RefreshMembers(GC.Guild()) end,
+})
+UI.roster = roster
+function UI.BlizzardRoster()
+    GC.S().blizzardRoster = true
+    T.Close()
+    -- Opened from the Dashboard, Blizzard's window is still on another tab: only a real click may switch it.
+    if T.host.RosterTab.displayMode ~= T.host.displayMode then GC.Print("Click the Roster tab to see Blizzard's roster.") end
+    T.Cover()
+end
+
+function UI.Refresh() page:Refresh(); roster:Refresh() end
 function UI.ShowTab(key) page:ShowTab(key) end
 
 local function searchBox(p)
@@ -70,7 +97,7 @@ function UI.BuildDash(p)
     -- headline numbers
     UI.tiles = {}
     local function goActivity() UI.filter = "members"; UI.search = ""; UI.ShowTab("activity") end
-    local function goMembers() UI.search = ""; UI.memberFilter = "all"; UI.ShowTab("members") end
+    local function goMembers() UI.search = ""; UI.memberFilter = "all"; roster:Open() end
     local defs = {
         { "members", "Members", goMembers, "Everyone in the guild right now. The change is joins minus departures in this period." },
         { "joined", "Joined", goActivity, "New members in this period." },
@@ -538,6 +565,14 @@ function UI.MemberMenu(owner, m)
     if not MenuUtil then return end
     MenuUtil.CreateContextMenu(owner, function(_, root)
         root:CreateTitle(m.name)
+        if GC.Key(m.name) ~= GC.Key(GC.Me()) then
+            local tell = ChatFrameUtil and ChatFrameUtil.SendTell or ChatFrame_SendTell
+            if tell then root:CreateButton("Whisper", function() tell(m.name) end) end
+            if m.online and C_PartyInfo and C_PartyInfo.InviteUnit then
+                root:CreateButton("Invite to group", function() C_PartyInfo.InviteUnit(m.name) end)
+            end
+        end
+        root:CreateButton("Promote, notes, remove...", UI.BlizzardRoster)
         if not GC.CanDesignate() then
             root:CreateTitle("Only officers can choose the guild's crafters")
             return
@@ -697,7 +732,7 @@ function UI.RefreshMembers(g)
     local data = UI.MemberData(g)
     UI.memberList:SetData(data)
     if not g or not g.roster then
-        UI.foot:SetText(g and "Waiting for the guild roster..." or "You are not in a guild.")
+        UI.rosterFoot:SetText(g and "Waiting for the guild roster..." or "You are not in a guild.")
         return
     end
     local total, online, away30 = 0, 0, 0
@@ -707,7 +742,7 @@ function UI.RefreshMembers(g)
         if not m.online and m.seen and GC.Now() - m.seen >= 30 * 86400 then away30 = away30 + 1 end
     end
     local at = GC.ArmouryTime(g)
-    UI.foot:SetText(string.format("%s%d members  -  %d online  -  %d away 30+ days%s",
+    UI.rosterFoot:SetText(string.format("%s%d members  -  %d online  -  %d away 30+ days%s",
         #data ~= total and ("Showing " .. #data .. " of ") or "", total, online, away30,
         at and ("  -  Armoury checked " .. GC.Ago(at)) or ""))
 end
@@ -903,6 +938,6 @@ end
 ---------------------------------------------------------------- /gch
 function UI.Open(tab)
     if not GC.GuildName() then GC.Print("You are not in a guild.") return end
-    local ok, why = page:OpenWindow(tab)
+    local ok, why = (tab == "members" and roster or page):OpenWindow(tab)
     if not ok then GC.Print(why) end
 end

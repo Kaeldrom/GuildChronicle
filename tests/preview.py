@@ -28,7 +28,7 @@ g.profs = {}; g.crafters = {}
 for i, id in ipairs(ids) do local a, b = GuildChronicle.PROFS[math.random(9)], GuildChronicle.PROFS[math.random(9)]
   if i % 7 ~= 0 then g.profs[id] = { game = { t = NOW, list = { { id = a.id, r = math.random(300) }, a ~= b and { id = b.id, r = math.random(300) } or nil } } } end
   if i % 9 == 0 then g.crafters[a.id] = { id = id, t = NOW, name = "x" }; if i % 2 == 0 then g.crafters[b.id] = { id = id, t = NOW, name = "x" } end end end
-GuildChronicleArmoury = { t = NOW - 1500, guilds = {} }; GuildChronicle.UI.memberSort = "prof"
+ GuildChronicle.UI.memberSort = "prof"
 NewCommunitiesFrame(); GuildTabs.Attach(); CommunitiesFrame:Show(); GuildChronicle.UI.Open()''')
 G = lua.globals(); S = 2; W, H = 870, 440; OX, OY = 6, 8
 PATHS = ["C:/Windows/Fonts/segoeui.ttf", "C:/Windows/Fonts/segoeuib.ttf"]
@@ -122,4 +122,4 @@ def draw(name):
     walk(G.CommunitiesFrame)
     img.save(os.path.join(sys.argv[2], "gc_%s.png" % name)); print(name, "clipped:", sorted(set(warn))[:25])
 for tab in sys.argv[3:] or ("dash", "activity", "members", "loot"):
-    lua.execute("GuildChronicle.UI.ShowTab('%s')" % tab); draw(tab)
+    lua.execute("CommunitiesFrame.RosterTab:Click()" if tab == "members" else "GuildChronicle.UI.page:Open('%s')" % tab); draw(tab)
