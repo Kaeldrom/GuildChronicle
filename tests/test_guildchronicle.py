@@ -497,6 +497,11 @@ ev("SAVED = GuildChronicle.Guild().profs.G3; GuildChronicle.Guild().profs.G3 = {
 c = profs("G3", "Cid")
 check("rank 1 from the game doesn't hide the real level", c.list[1].r == 211 and c.list[1].m == 225 and c.src == "armoury" and c.t == 9)
 check("a profession only the game knows has no made-up level", c.list[2].id == 182 and c.list[2].r is None)
+ptext = lambda lvl, arm=True: ev("(function() local keep = GuildChronicleArmoury; if not %s then GuildChronicleArmoury = nil end local t = %sProfText({ lvl = %d, profs = { list = { { id=171 }, { id=182 } } } }); GuildChronicleArmoury = keep; return t end)()" % (str(arm).lower(), UIX, lvl))
+check("missing levels say why, once", ptext(6).count("Below level 10") == 1 and "Not in Armoury yet" in ptext(15) and "Level not known" in ptext(15, False) and "?" not in ptext(6))
+check("nobody gets a question mark", ev(UIX+"ProfText({ lvl = 5 })") == "|cff888888None known|r")
+ev("TIP = {}; T_ADD = GameTooltip.AddLine; GameTooltip.AddLine = function(_, t) TIP[#TIP+1] = t end; "+UIX+"FillMember("+UIX+"memberList.rows[1], { id='G3', name='Cid', lvl=6, class='PRIEST', profs = { t = NOW, src = 'game', list = { { id=171 } } } }); "+UIX+"memberList.rows[1].scripts.OnEnter("+UIX+"memberList.rows[1])")
+check("tooltip explains it", any("from level 10" in t for t in ev("TIP").values()) and not any("?" in t for t in ev("TIP").values()))
 ev("GuildChronicle.Guild().profs.G3 = SAVED")
 
 # passing the Armoury on

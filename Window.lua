@@ -470,23 +470,36 @@ local function memberFilters()
     return o
 end
 
+-- Why someone's profession levels are missing: a few words for the column, a sentence for the tooltip.
+local function whyNoLevel(m)
+    if (tonumber(m.lvl) or 99) < 10 then
+        return "Below level 10", "The Armoury only lists characters from level 10, once they have logged out."
+    elseif GC.ArmouryTime(GC.Guild()) then
+        return "Not in Armoury yet", "Blizzard's Armoury doesn't list them yet, or their profile is private."
+    end
+    return "Level not known", "Levels come from the Armoury, or from guildmates who use Guild Chronicle."
+end
+
 -- "[icon] 300  [icon] Guild Engineer 300", with the title in gold.
 function UI.ProfText(m)
     local parts, seen = {}, {}
     local titled = {}
     for _, p in ipairs(m.titles or {}) do titled[p.id] = p end
     local short = #(m.titles or {}) > 1      -- no room for the numbers as well
+    local missing = false
     for _, e in ipairs(m.profs and m.profs.list or {}) do
         local p, t = GC.Prof(e.id), titled[e.id]
         seen[e.id] = true
         parts[#parts + 1] = icon(p) .. (t and (" |cffffd100" .. t.title .. "|r") or "")
-            .. ((t and short) and "" or (" " .. (e.r or "?")))
+            .. ((e.r and not (t and short)) and (" " .. e.r) or "")
+        missing = missing or not e.r
     end
     for _, p in ipairs(m.titles or {}) do
         if not seen[p.id] then parts[#parts + 1] = icon(p) .. " |cffffd100" .. p.title .. "|r" end
     end
+    if missing then parts[#parts + 1] = "|cff888888" .. whyNoLevel(m) .. "|r" end
     if #parts > 0 then return table.concat(parts, "  ") end
-    return m.profs and "|cff888888None|r" or "|cff888888?|r"
+    return m.profs and "|cff888888None|r" or "|cff888888None known|r"
 end
 
 local function profTip(tt, m)
@@ -497,14 +510,17 @@ local function profTip(tt, m)
     end
     local x = m.profs
     if x then
+        local missing = false
         local function lines(list)
             for _, e in ipairs(list or {}) do
                 local p = GC.Prof(e.id)
-                tt:AddLine(icon(p) .. " " .. p.name .. " " .. (e.r or "?") .. (e.m and ("/" .. e.m) or "")
+                tt:AddLine(icon(p) .. " " .. p.name .. (e.r and (" " .. e.r .. (e.m and ("/" .. e.m) or "")) or "")
                     .. (e.s and (" - " .. e.s) or ""), 1, 1, 1)
+                missing = missing or not e.r
             end
         end
         lines(x.list); lines(x.sec)
+        if missing then tt:AddLine("Level not known. " .. select(2, whyNoLevel(m)), 0.7, 0.7, 0.7, true) end
         tt:AddLine("Professions from " .. GC.PROF_SRC[x.src] .. ", " .. GC.Ago(x.t), 0.5, 0.5, 0.5)
     end
     local a = GC.Armoury(GC.Guild(), m.id, m.name)
