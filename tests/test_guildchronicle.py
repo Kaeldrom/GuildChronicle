@@ -491,6 +491,14 @@ check("roster not polluted", ev("GuildChronicle.Guild().roster.G2.profs == nil a
 ev("NOW = NOW + 120"); scan(R[0] % 34, R[2] % 42, R[3], '{name="Fay", rank="Member", ri=3, lvl=9, guid="G9", online=true}')
 check("crafter who left no longer shown", crafter(202) is None and ev("GuildChronicle.Guild().profs.G2 == nil"))
 
+# Forever's guild list says rank 1 for everyone
+ev("GuildChronicleArmoury = { t = NOW, guilds = { ['Thunder Hooves'] = { ['Cid'] = { t = 9, list = { { id=171, r=211, m=225 } } } } } }")
+ev("SAVED = GuildChronicle.Guild().profs.G3; GuildChronicle.Guild().profs.G3 = { game = { t = NOW, list = { { id=171, r=1 }, { id=182, r=1 } } } }")
+c = profs("G3", "Cid")
+check("rank 1 from the game doesn't hide the real level", c.list[1].r == 211 and c.list[1].m == 225 and c.src == "armoury" and c.t == 9)
+check("a profession only the game knows has no made-up level", c.list[2].id == 182 and c.list[2].r is None)
+ev("GuildChronicle.Guild().profs.G3 = SAVED")
+
 # passing the Armoury on
 ev("NOW = NOW + 120; MYRANK = {'Officer', 1}"); scan(R[0] % 34, R[1], R[2] % 42, R[3])
 ev("""FILE = { t = NOW, guilds = { ['Thunder Hooves'] = {

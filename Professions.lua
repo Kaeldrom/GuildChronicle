@@ -155,6 +155,7 @@ function GC.ProfsOf(g, id, name)
     local a = GC.Armoury(g, id, name)
     local c = {}
     if p.addon then c[#c + 1] = { t = p.addon.t, list = p.addon.list, sec = p.addon.sec, src = "addon" } end
+    -- The game's list is right about which professions someone has, but Forever gives every rank as 1.
     if p.game then c[#c + 1] = { t = p.game.t, list = p.game.list, src = "game" } end
     if a and a.list then c[#c + 1] = { t = a.t, list = a.list, sec = a.sec, src = "armoury" } end
     if #c == 0 then return nil end
@@ -166,10 +167,15 @@ function GC.ProfsOf(g, id, name)
     local out = { t = c[1].t, src = c[1].src, list = {} }
     for _, e in ipairs(c[1].list) do
         local n = { id = e.id, r = e.r, m = e.m, s = e.s }
-        -- the guild list has no maximum or specialization, so borrow those from an older source
+        if c[1].src == "game" and (n.r or 0) <= 1 then n.r = nil end
+        -- what the guild list lacks (rank, maximum, specialization) comes from the next newest source
         for i = 2, #c do
             for _, o in ipairs(c[i].list) do
                 if o.id == n.id then
+                    if not n.r and not (c[i].src == "game" and (o.r or 0) <= 1) then
+                        n.r = o.r
+                        if o.r then out.t, out.src = c[i].t, c[i].src end      -- the tooltip names where the level is from
+                    end
                     if not n.m and o.m and (not n.r or o.m >= n.r) then n.m = o.m end
                     n.s = n.s or o.s
                 end
