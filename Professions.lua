@@ -1,6 +1,7 @@
 -- Who knows which profession, and who the guild's chosen crafters are.
 -- Three sources, newest first: guildmates running this addon, the game's own guild list, and the Armoury
 -- (GuildChronicle_Armoury\Data.lua, written by tools/armoury.py because addons can't reach the internet).
+-- One officer with the Armoury file is enough: it is passed on to every guildmate with the addon.
 local GC = GuildChronicle
 local PREFIX = "GuildChron1"
 
@@ -36,7 +37,7 @@ local function entry(id, name, r, m, s)
 end
 
 local function store(g)
-    g.profs = g.profs or {}      -- [member id] = { game = {...}, addon = {...} }
+    g.profs = g.profs or {}      -- [member id] = { game = {...}, addon = {...}, relay = {...} }
     g.crafters = g.crafters or {}  -- [profession id] = { id = member id or nil, name =, t =, by = }
     return g.profs, g.crafters
 end
@@ -106,20 +107,42 @@ end
 
 ---------------------------------------------------------------- source 3: the Armoury file
 local arm, armFor, armOf
-function GC.Armoury(name)
+local function fromFile(name)
     local data = GuildChronicleArmoury
     local guild = GC.GuildName()
     if type(data) ~= "table" or type(data.guilds) ~= "table" or not guild then return nil end
     if armOf ~= data or armFor ~= guild then
         arm, armOf, armFor = {}, data, guild
-        for n, c in pairs(data.guilds[guild] or {}) do arm[GC.Key(n)] = c end
+        for n, c in pairs(data.guilds[guild] or {}) do
+            c.at = c.at or data.t or 0      -- when this row last changed
+            arm[GC.Key(n)] = c
+        end
     end
     return arm[GC.Key(name)]
 end
 
-function GC.ArmouryTime()
+-- Your own file or what an officer passed on, whichever is newer.
+function GC.Armoury(g, id, name)
+    local own = fromFile(name)
+    local r = g and g.profs and g.profs[id] and g.profs[id].relay
+    if own and r then return r.at > own.at and r or own end
+    return own or r
+end
+
+-- The newest change we have: others only need to send what came after it.
+local function newest(g)
+    local at = 0
+    for id, m in pairs(g.roster or {}) do
+        local a = GC.Armoury(g, id, m.name)
+        if a and a.at > at then at = a.at end
+    end
+    return at
+end
+
+function GC.ArmouryTime(g)
     local d = GuildChronicleArmoury
-    return type(d) == "table" and (tonumber(d.t) or 0) > 0 and d.t or nil
+    local t = math.max(type(d) == "table" and tonumber(d.t) or 0, g and newest(g) or 0)
+    return t > 0 and t or nil
 end
 
 ---------------------------------------------------------------- the best of all three
@@ -129,7 +152,7 @@ GC.PROF_SRC = SRC
 -- Returns { list = primaries, sec = secondaries, t =, src = }, or nil when nothing is known.
 function GC.ProfsOf(g, id, name)
     local p = g and g.profs and g.profs[id] or {}
-    local a = GC.Armoury(name)
+    local a = GC.Armoury(g, id, name)
     local c = {}
     if p.addon then c[#c + 1] = { t = p.addon.t, list = p.addon.list, sec = p.addon.sec, src = "addon" } end
     if p.game then c[#c + 1] = { t = p.game.t, list = p.game.list, src = "game" } end
@@ -226,9 +249,10 @@ function GC.Designate(prof, id)
 end
 
 ---------------------------------------------------------------- talking to other copies
--- H                                      hello, tell me what you know
+-- H;time                                 hello, tell me what you know (and Armoury news since then)
 -- P;id:rank:max:spec,...;id:rank:max,... my professions; my secondary skills
 -- D;prof~member id~name~time~by;...      the guild's crafters (only believed from officers)
+-- A;member id~seen~changed~professions~secondary~item level~talents    one Armoury row (only believed from officers)
 local out, running = {}, false
 GC.outbox = out
 
@@ -237,6 +261,7 @@ local function pump()
     if not m then running = false return end
     local r = C_ChatInfo.SendAddonMessage(PREFIX, m.text, m.chan, m.target)
     local wait = 1
+    if r == 0 and m.sent then m.sent() end
     -- 3 and 8 are throttles, 11 is the chat lockdown during encounters
     if (r == 3 or r == 8 or r == 11) and (m.tries or 0) < 60 then
         m.tries = (m.tries or 0) + 1
@@ -246,9 +271,9 @@ local function pump()
     C_Timer.After(wait, pump)
 end
 
-function push(text, chan, target)
+function push(text, chan, target, sent)
     if not C_ChatInfo or not C_ChatInfo.SendAddonMessage then return end
-    out[#out + 1] = { text = text, chan = chan, target = target }
+    out[#out + 1] = { text = text, chan = chan, target = target, sent = sent }
     if not running then running = true; C_Timer.After(0, pump) end
 end
 
@@ -295,6 +320,36 @@ function GC.SendCrafters(chan, target)
     if line ~= "D" then push(line, chan, target) end
 end
 
+local function armText(id, a)
+    local t = { "A;" .. id, string.format("%d", a.t or 0), string.format("%d", a.at), profText(a.list), profText(a.sec),
+                a.ilvl or "" }
+    local s = table.concat(t, "~")
+    local spec = (a.spec or ""):gsub("[;~|]", "")
+    return #s + #spec < 250 and s .. "~" .. spec or s .. "~"
+end
+
+-- Oldest first, so someone who logs off halfway can carry on from the last row they got.
+function GC.SendArmoury(chan, target, since, ownOnly)
+    local g = GC.Guild()
+    if not g or not GC.CanDesignate() then return end
+    local rows = {}
+    for id, m in pairs(g.roster or {}) do
+        local a
+        if ownOnly then a = fromFile(m.name) else a = GC.Armoury(g, id, m.name) end
+        if a and a.list and a.at >= since then rows[#rows + 1] = { id = id, a = a } end
+    end
+    table.sort(rows, function(x, y)
+        if x.a.at ~= y.a.at then return x.a.at < y.a.at end
+        return x.id < y.id
+    end)
+    for i, x in ipairs(rows) do
+        local text = armText(x.id, x.a)
+        if #text <= 255 then
+            push(text, chan, target, ownOnly and function() g.armSent = x.a.at + (i == #rows and 1 or 0) end)
+        end
+    end
+end
+
 local function readList(s)
     local list = {}
     for item in (s or ""):gmatch("[^,]+") do
@@ -324,7 +379,20 @@ function GC.OnAddonMessage(prefix, text, chan, sender)
         C_Timer.After(math.random(1, 6), function()
             GC.SendProfs("WHISPER", sender)
             GC.SendCrafters("WHISPER", sender)
+            GC.SendArmoury("WHISPER", sender, tonumber(rest) or 0)
         end)
+    elseif kind == "A" then
+        if not GC.OfficerRank(m.rank, m.ri) then return end
+        local who, t, at, list, sec, ilvl, spec = rest:match("^([^~]+)~(%d+)~(%d+)~([^~]*)~([^~]*)~(%d*)~(.*)$")
+        t, at = tonumber(t), tonumber(at)
+        if not who or not g.roster[who] or t > now + 600 or at > now + 600 then return end
+        local profs = store(g)
+        profs[who] = profs[who] or {}
+        local old = profs[who].relay
+        if old and old.at >= at then return end
+        profs[who].relay = { t = t, at = at, list = readList(list), sec = readList(sec), ilvl = tonumber(ilvl),
+                             spec = spec ~= "" and #spec <= 100 and spec or nil }
+        refresh()
     elseif kind == "P" then
         local a, b = rest:match("^([^;]*);?(.*)$")
         setAddon(g, id, readList(a), readList(b))
@@ -354,9 +422,10 @@ local function hello()
     end
     if greeted == name then return end
     greeted = name
-    push("H", "GUILD")
+    push("H;" .. string.format("%d", newest(g)), "GUILD")
     GC.SendProfs("GUILD")
     GC.SendCrafters("GUILD")
+    GC.SendArmoury("GUILD", nil, g.armSent or 0, true)      -- whatever the helper fetched since last time
     refresh()
 end
 

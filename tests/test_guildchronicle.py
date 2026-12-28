@@ -412,7 +412,7 @@ check("fresher armoury wins", profs("G2", "Bob").list[1].r == 280 and profs("G2"
 
 ev("timers = {}"); G.GuildChronicle.profEvents.scripts.OnEvent(None, "PLAYER_LOGIN"); drain()
 wire = lambda: [(w[1], w[2], w[3]) for w in ev("WIRE").values()]
-check("says hello and shares own skills", wire()[0][:2] == ("H", "GUILD") and wire()[1][0] == "P;186:120:150:;")
+check("says hello and shares own skills", wire()[0][0].startswith("H;") and wire()[0][1] == "GUILD" and wire()[1][0] == "P;186:120:150:;")
 check("own skills stored", profs("G1", "Annie Oak").src == "addon")
 ev("WIRE = {}"); G.GuildChronicle.profEvents.scripts.OnEvent(None, "SKILL_LINES_CHANGED"); drain()
 check("unchanged skills not resent", len(wire()) == 0)
@@ -446,7 +446,7 @@ check("take a title away", ev(W+"Designate(171, nil)") is True and crafter(171) 
 msg("D;171~G3~Cid~%d~Bob" % (now + 50), "Bob")
 check("removal isn't undone by old news", crafter(171) is None)
 drain(20); ev("WIRE = {}"); msg("H", "Eve"); msg("H", "Eve"); drain(10)
-check("newcomer answered once, privately", [w[0][0] for w in wire()] == ["P", "D"] and all(w[1:] == ("WHISPER", "Eve") for w in wire()))
+check("newcomer answered once, privately", [w[0][0] for w in wire()] == ["P", "D"] + ["A"] * 2 and all(w[1:] == ("WHISPER", "Eve") for w in wire()))
 ev("for _, p in ipairs(GuildChronicle.PROFS) do GuildChronicle.Guild().crafters[p.id] = { id = 'Player-1234-0ABCDEF0', name = 'Averylongfirst Averylongsurname', t = NOW, by = 'Averylongfirst Averylongsurname' } end; GuildChronicle.outbox[1] = nil; WIRE = {}; KEEP = GuildChronicle.Guild().crafters")
 ev(W+"SendCrafters('GUILD')"); drain(20)
 check("messages fit the 255 limit", len(wire()) > 1 and all(len(w[0]) <= 255 for w in wire()) and sum(w[0].count(";") for w in wire()) == 12)
@@ -484,6 +484,35 @@ check("roster not polluted", ev("GuildChronicle.Guild().roster.G2.profs == nil a
 ev("NOW = NOW + 120"); scan(R[0] % 34, R[2] % 42, R[3], '{name="Fay", rank="Member", ri=3, lvl=9, guid="G9", online=true}')
 check("crafter who left no longer shown", crafter(202) is None and ev("GuildChronicle.Guild().profs.G2 == nil"))
 
+# passing the Armoury on
+ev("NOW = NOW + 120; MYRANK = {'Officer', 1}"); scan(R[0] % 34, R[1], R[2] % 42, R[3])
+ev("""FILE = { t = NOW, guilds = { ['Thunder Hooves'] = {
+  ['Bob'] = { t = NOW - 500, at = NOW - 90, ilvl = 61, spec = 'Fury 31, Arms 20', list = { { id=202, r=300, m=300, s='Gnomish Engineer' } }, sec = { { id=185, r=299, m=300 } } },
+  ['Cid'] = { t = NOW - 400, at = NOW - 80, list = { { id=171, r=211, m=225 } }, sec = {} } } } }
+GuildChronicleArmoury = FILE; GuildChronicle.Guild().armSent = nil; GuildChronicle.Guild().crafters = {}; WIRE = {}""")
+ev(W+"SendArmoury('GUILD', nil, 0, true)"); drain(6)
+rows = [w[0] for w in wire() if w[0].startswith("A;")]
+check("officer's file goes to the guild, oldest first", len(rows) == 2 and "~202:300:300:Gnomish Engineer~185:299:300:~61~Fury 31, Arms 20" in rows[0] and rows[1].startswith("A;G3~"))
+ev("WIRE = {}; "+W+"SendArmoury('GUILD', nil, GuildChronicle.Guild().armSent, true)"); drain()
+check("same news isn't sent twice", len(wire()) == 0)
+ev("MYRANK = {'Member', 3}; "+W+"SendArmoury('GUILD', nil, 0, true)"); drain()
+check("members don't send it", len(wire()) == 0)
+# now a guildmate with no file and no key
+ev("GuildChronicleArmoury = nil; GuildChronicle.Guild().profs = {}")
+msg(rows[0], "Eve"); check("not believed from a member", profs("G2", "Bob") is None)
+for x in rows: msg(x, "Bob")
+b = profs("G2", "Bob")
+check("guildmate without a key sees the levels", b.list[1].r == 300 and b.list[1].s == "Gnomish Engineer" and b.sec[1].r == 299 and b.src == "armoury" and profs("G3", "Cid").list[1].r == 211)
+a = ev(W+"Armoury(GuildChronicle.Guild(), 'G2', 'Bob')")
+check("and item level and talents", a.ilvl == 61 and a.spec == "Fury 31, Arms 20")
+check("footer time from the relay", ev(W+"ArmouryTime(GuildChronicle.Guild()) == NOW - 80"))
+msg(rows[0].replace("~202:300", "~202:1").replace("~%d~" % ev("NOW - 90"), "~%d~" % ev("NOW - 95")), "Bob")
+check("older row ignored", profs("G2", "Bob").list[1].r == 300)
+msg("A;G2~1~%d~202:9:9:~~~" % ev("NOW + 99999"), "Bob"); msg("A;G2~x", "Bob"); msg("A;NOBODY~1~2~~~~", "Bob")
+check("bad rows ignored", profs("G2", "Bob").list[1].r == 300 and ev("GuildChronicle.Guild().profs.NOBODY == nil"))
+ev("MYRANK = {'Officer', 1}; NOW = NOW + 100; WIRE = {}"); msg("H;%d" % ev("NOW - 185"), "Cid"); drain(12)
+check("newcomer gets only what they missed", [w[0][:5] for w in wire() if w[0][0] == "A"] == ["A;G3~"] and all(w[2] == "Cid" for w in wire()))
+
 # the Armoury helper, against a pretend API
 sys.path.insert(0, os.path.join(ROOT, "tools")); import armoury, tempfile
 SV = 'GuildChronicleDB = {\n["settings"] = {\n["label"] = "SP",\n},\n["guilds"] = {\n["Thunder \\"X\\" Hooves"] = {\n["log"] = {\n{\n["to"] = "a } { brace",\n},\n},\n["roster"] = {\n["G"] = {\n},\n},\n},\n["Second"] = {\n},\n},\n["other"] = {\n},\n}\n'
@@ -504,11 +533,16 @@ data, cache = armoury.fetch(get, ["Thunder Hooves", "Gone"], {}, 1800000000, lam
 check("helper picks out one member", list(data["Thunder Hooves"]) == ["Bob Tëst"] and "Gone" not in data and not any("low-level" in c for c in calls))
 calls.clear(); armoury.fetch(get, ["Thunder Hooves"], cache, 1800000100, lambda s: None)
 check("unchanged characters not fetched again", len(calls) == 3)
+_, c2 = armoury.fetch(get, ["Thunder Hooves"], cache, 1800099999, lambda s: None, lambda: 5)
+check("a second look that finds nothing new isn't news", c2["1"]["row"]["at"] == cache["1"]["row"]["at"])
+PAGES[CH + "/professions"]["primaries"][0]["skill_points"] = 299
+_, c3 = armoury.fetch(get, ["Thunder Hooves"], cache, 1800099999, lambda s: None, lambda: 5)
+check("a changed skill is", c3["1"]["row"]["at"] == 5)
 with tempfile.TemporaryDirectory() as d:
     os.makedirs(os.path.join(d, "Interface", "AddOns")); armoury.save(d, data, 1800000000)
     src = open(os.path.join(d, "Interface", "AddOns", "GuildChronicle_Armoury", "Data.lua"), encoding="utf-8").read()
 lua.execute(src)
-a = ev("GuildChronicle.Armoury('Bob Tëst')")
+a = ev("GuildChronicle.Armoury(nil, nil, 'Bob Tëst')")
 check("file loads in the game's Lua", a.ilvl == 63 and a.spec == "Fury 31, Arms 20" and a.list[2].r == 275 and a.sec[1] is None and a.stats[1] == "Health 4,200, Rage 100, Armor 5,100" and a.stats[2] == "Str 210")
 check("names can't break out of the file", ev('(%s)' % armoury.lua('x"] = os |cff\n\\')) == 'x"] = os |cff\n\\')
 

@@ -389,7 +389,7 @@ local function profTip(tt, m)
         lines(x.list); lines(x.sec)
         tt:AddLine("Professions from " .. GC.PROF_SRC[x.src] .. ", " .. GC.Ago(x.t), 0.5, 0.5, 0.5)
     end
-    local a = GC.Armoury(m.name)
+    local a = GC.Armoury(GC.Guild(), m.id, m.name)
     if a and (a.ilvl or a.spec or a.stats) then
         tt:AddLine("Armoury", 1, 0.82, 0)
         if a.ilvl then tt:AddLine("Item level " .. a.ilvl, 1, 1, 1) end
@@ -570,7 +570,7 @@ function UI.RefreshMembers(g)
         if m.online then online = online + 1 end
         if not m.online and m.seen and GC.Now() - m.seen >= 30 * 86400 then away30 = away30 + 1 end
     end
-    local at = GC.ArmouryTime()
+    local at = GC.ArmouryTime(g)
     UI.foot:SetText(string.format("%s%d members  -  %d online  -  %d away 30+ days%s",
         #data ~= total and ("Showing " .. #data .. " of ") or "", total, online, away30,
         at and ("  -  Armoury checked " .. GC.Ago(at)) or ""))

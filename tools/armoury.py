@@ -144,7 +144,7 @@ def stats(d):
     return lines
 
 
-def fetch(get, guilds, cache, now, say=print):
+def fetch(get, guilds, cache, now, say=print, clock=time.time):
     data, fresh = {}, {}
     for guild in guilds:
         slug = re.sub(r"\s+", "-", guild.strip().lower())
@@ -172,6 +172,9 @@ def fetch(get, guilds, cache, now, say=print):
                    "spec": talents(get(base + "/specializations")), "stats": stats(get(base + "/statistics"))}
             if p is not None:
                 row["list"], row["sec"] = professions(p.get("primaries")), professions(p.get("secondaries"))
+            # "at" is when the row last changed: the addon passes on only what's new
+            same = old and {k: v for k, v in old["row"].items() if k != "at"} == row
+            row["at"] = old["row"]["at"] if same and "at" in old["row"] else int(clock())
             fresh[str(c["id"])] = {"login": t, "level": prof.get("level"), "at": now, "row": row}
             found[name] = row
         data[guild] = found

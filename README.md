@@ -25,6 +25,8 @@ Addons can't reach the internet, so the Armoury needs a small helper on your PC 
 
 `python tools/armoury.py setup`
 
+**Only one officer needs this.** Their addon passes the professions, item levels and talents on to every guildmate who has Guild Chronicle, who need no key and no Python. It happens when that officer logs in or reloads, and when a guildmate logs in while an officer with the data is online.
+
 It walks you through getting a free API key from Blizzard, then fetches your guild every 30 minutes. The key stays on your computer. New data shows after a login or `/reload`, and the very first time after restarting the game. Characters are listed from level 10, once they have logged out. `python tools/armoury.py stop` turns it off.
 
 ## Guild crafters
