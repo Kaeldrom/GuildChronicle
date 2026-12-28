@@ -1,0 +1,639 @@
+-- Guild Chronicle's page in the guild window: Dashboard, Activity, Members and Raid points.
+local GC = GuildChronicle
+local T = GuildTabs
+local UI = {}
+GC.UI = UI
+
+local PAGE_W = T.PAGE_W
+local BLUE, ORANGE = T.BLUE, T.ORANGE
+
+UI.filter = "all"
+UI.search = ""
+UI.memberSort = "seen"
+UI.inactiveOnly = false
+UI.lootView = "drops"
+
+local text, button, editbox, solid, tooltip = T.Text, T.Button, T.EditBox, T.Solid, T.Tooltip
+local card, rowBase, setSelected, cell, header, legend = T.Card, T.RowBase, T.SetSelected, T.Cell, T.Header, T.Legend
+local function dropdown(p, w, options, get, set)
+    return T.Dropdown(p, w, options, get, function(k) set(k); UI.Refresh() end)
+end
+
+---------------------------------------------------------------- page frame
+local page = T.NewPage({
+    name = "Guild Chronicle", frameName = "GuildChronicleFrame", order = 10,
+    icon = "Interface\\Icons\\INV_Misc_Book_09",
+    tabs = { { "dash", "Dashboard" }, { "activity", "Activity" }, { "members", "Members" }, { "loot", "Raid SP" } },
+    onShow = function() GC.RequestRoster(); GC.RequestEventLog() end,
+    build = function(p)
+        UI.tabs, UI.pages, UI.foot = p.tabs, p.pages, p.foot
+        UI.BuildDash(p.pages.dash)
+        UI.BuildActivity(p.pages.activity)
+        UI.BuildMembers(p.pages.members)
+        UI.BuildLoot(p.pages.loot)
+    end,
+    refresh = function(p)
+        local g = GC.Guild()
+        p:SetTabText("loot", "Raid " .. GC.S().label)
+        if p.tab == "dash" then UI.RefreshDash(g)
+        elseif p.tab == "activity" then UI.RefreshActivity(g)
+        elseif p.tab == "members" then UI.RefreshMembers(g)
+        else UI.RefreshLoot(g) end
+    end,
+})
+UI.page = page
+function UI.Refresh() page:Refresh() end
+function UI.ShowTab(key) page:ShowTab(key) end
+
+local function searchBox(p)
+    local s = CreateFrame("EditBox", nil, p.tools, "SearchBoxTemplate")
+    s:SetSize(120, 20)
+    s:SetAutoFocus(false)
+    s:SetPoint("RIGHT", p.tools, "RIGHT", -4, 0)
+    s:HookScript("OnTextChanged", function(self)
+        local v = (self:GetText() or ""):lower()
+        if v ~= UI.search then UI.search = v; UI.Refresh() end
+    end)
+    p:SetScript("OnShow", function() s:SetText(UI.search) end)
+    return s
+end
+
+---------------------------------------------------------------- dashboard
+function UI.BuildDash(p)
+    UI.rangeDrop = dropdown(p.tools, 170, GC.RANGES, GC.RangeKey, function(k) GC.S().range = k end)
+    UI.rangeDrop:SetPoint("RIGHT", p.tools, "RIGHT", -4, 0)
+
+    -- headline numbers
+    UI.tiles = {}
+    local function goActivity() UI.filter = "members"; UI.search = ""; UI.ShowTab("activity") end
+    local function goMembers() UI.search = ""; UI.inactiveOnly = false; UI.ShowTab("members") end
+    local defs = {
+        { "members", "Members", goMembers, "Everyone in the guild right now. The change is joins minus departures in this period." },
+        { "joined", "Joined", goActivity, "New members in this period." },
+        { "left", "Left", goActivity, "Members who left or were removed in this period." },
+        { "levels", "Levels gained", false, "Every level gained by every member in this period, added together." },
+        { "active", "Active members", goMembers, "Members seen online at some point in this period." },
+        { "avg", "Average level", goMembers, "The average level across the whole guild." },
+    }
+    local w, gap = 96, 6
+    for i, d in ipairs(defs) do
+        local c = card(p, w, 50)
+        c:SetPoint("TOPLEFT", p, "TOPLEFT", (i - 1) * (w + gap), 0)
+        local b = CreateFrame("Button", nil, c)
+        b:SetAllPoints()
+        b.hl = solid(b, "HIGHLIGHT", 1, 1, 1, 0.06); b.hl:SetAllPoints()
+        b.label = text(b, "GameFontNormalSmall"); b.label:SetPoint("TOPLEFT", b, "TOPLEFT", 7, -6); b.label:SetText(d[2])
+        b.value = text(b, "GameFontHighlightLarge"); b.value:SetPoint("BOTTOMLEFT", b, "BOTTOMLEFT", 7, 8)
+        b.sub = text(b, "GameFontDisableSmall", "RIGHT"); b.sub:SetPoint("BOTTOMRIGHT", b, "BOTTOMRIGHT", -6, 9)
+        if d[3] then b:SetScript("OnClick", d[3]) end
+        tooltip(b, function(self, tt)
+            tt:AddLine(d[2])
+            tt:AddLine(d[4], 1, 1, 1, true)
+            for _, l in ipairs(self.more or {}) do tt:AddLine(l, 0.75, 0.75, 0.75, true) end
+        end)
+        UI.tiles[d[1]] = b
+    end
+
+    -- charts
+    local cw, ch = 186, 131
+    UI.levelChart = T.Columns(p, cw, ch, "Levels gained", 30)
+    UI.levelChart:SetPoint("TOPLEFT", p, "TOPLEFT", 0, -56)
+    UI.flowChart = T.Columns(p, cw, ch, "Members", 30)
+    UI.flowChart:SetPoint("TOPLEFT", p, "TOPLEFT", cw + 6, -56)
+    legend(UI.flowChart, BLUE, "Joined", -86)
+    legend(UI.flowChart, ORANGE, "Left", -32)
+    UI.bracketChart = T.Columns(p, cw, ch, "Members by level", 8)
+    UI.bracketChart:SetPoint("TOPLEFT", p, "TOPLEFT", 0, -56 - ch - 6)
+
+    local cc = card(p, cw, ch, "Members by class")
+    cc:SetPoint("TOPLEFT", p, "TOPLEFT", cw + 6, -56 - ch - 6)
+    UI.classCard = cc
+    cc.rows = {}
+    for i = 1, 10 do
+        local r = CreateFrame("Button", nil, cc)
+        r:SetSize(cw - 12, 10.5)
+        r:SetPoint("TOPLEFT", cc, "TOPLEFT", 6, -22 - (i - 1) * 10.5)
+        r.hl = solid(r, "HIGHLIGHT", 1, 1, 1, 0.08); r.hl:SetAllPoints()
+        r.name = cell(r, 2, 58)
+        r.bar = solid(r, "ARTWORK", 1, 1, 1)
+        r.bar:SetPoint("LEFT", r, "LEFT", 64, 0)
+        r.n = text(r); r.n:SetPoint("LEFT", r.bar, "RIGHT", 4, 0)
+        tooltip(r, function(self, tt)
+            local c = self.c
+            if not c then return end
+            tt:AddLine(GC.ClassName(c.class), GC.ClassColor(c.class))
+            tt:AddLine(c.n .. (c.n == 1 and " member" or " members") .. ", average level " .. string.format("%.0f", c.sum / c.n), 1, 1, 1)
+        end)
+        r:Hide()
+        cc.rows[i] = r
+    end
+
+    -- who levelled
+    local lw = PAGE_W - 2 * (cw + 6)
+    local lc = card(p, lw, 268, "Who levelled up")
+    lc:SetPoint("TOPLEFT", p, "TOPLEFT", 2 * (cw + 6), -56)
+    UI.gzAll = button(lc, "Gz everyone", 96, function() GC.Gratz(UI.stats and UI.stats.levellers or {}) end)
+    UI.gzAll:SetPoint("TOPRIGHT", lc, "TOPRIGHT", -5, -4)
+    tooltip(UI.gzAll, function(_, tt)
+        tt:AddLine("Gz everyone")
+        tt:AddLine("Congratulates everyone in this list in guild chat, skipping people you've already done.", 1, 1, 1, true)
+    end)
+    UI.levelList = T.List(lc, lw - 8, 11, function(box)
+        local r = rowBase(box)
+        r.name = cell(r, 4, 108)
+        r.lv = cell(r, 112, 44, "RIGHT")
+        r.gz = button(r, "Gz", 34, function() if r.p then GC.Gratz({ r.p }) end end)
+        r.gz:SetSize(34, 18)
+        r.gz:SetPoint("RIGHT", r, "RIGHT", -1, 0)
+        r.done = text(r, "GameFontDisableSmall", "CENTER")
+        r.done:SetPoint("CENTER", r.gz, "CENTER", 0, 0)
+        tooltip(r, function(self, tt)
+            local x = self.p
+            if not x then return end
+            tt:AddLine(x.name, GC.ClassColor(x.class))
+            tt:AddLine("Level " .. x.from .. " to " .. x.to .. " (+" .. x.gained .. ")", 1, 1, 1)
+            tt:AddLine("Last level spotted " .. GC.Ago(x.last), 0.75, 0.75, 0.75)
+            if not x.inGuild then tt:AddLine("No longer in the guild", 1, 0.5, 0.3)
+            elseif x.online then tt:AddLine("Online now", 0.3, 1, 0.3)
+            else tt:AddLine("Offline, so they won't see a gz in guild chat", 0.75, 0.75, 0.75, true) end
+        end)
+        return r
+    end, function(r, x)
+        r.p = x
+        r.name:SetText(x.name or "?")
+        r.name:SetTextColor(GC.ClassColor(x.class))
+        r.name:SetAlpha(x.online and 1 or 0.65)
+        r.lv:SetText(x.to .. " |cffffd100+" .. x.gained .. "|r")
+        local me = GC.Key(GC.Me()) == GC.Key(x.name)
+        if x.done or me or not x.inGuild then
+            r.gz:Hide()
+            r.done:SetText(me and "You" or x.done and "Sent" or "Left")
+        else
+            r.gz:Show()
+            r.done:SetText("")
+        end
+    end, "No level-ups seen in this period yet.")
+    UI.levelList.box:SetPoint("TOPLEFT", lc, "TOPLEFT", 4, -32)
+end
+
+function UI.RefreshDash(g)
+    if not g then
+        UI.foot:SetText("You are not in a guild.")
+        return
+    end
+    local s = GC.Stats(g, GC.RangeKey())
+    UI.stats = s
+    local function set(k, v, sub, ...)
+        local t = UI.tiles[k]
+        t.value:SetText(tostring(v)); t.sub:SetText(sub or ""); t.more = { ... }
+    end
+    local net = s.joined - s.left
+    set("members", s.members, net ~= 0 and ((net > 0 and "+" or "") .. net) or "", s.online .. " online now",
+        "Most online at once: " .. s.peak .. " (only counted while you're logged in)")
+    set("joined", s.joined)
+    set("left", s.left, s.kicked > 0 and (s.kicked .. " kicked") or "")
+    set("levels", s.levels, #s.levellers > 0 and (#s.levellers .. (#s.levellers == 1 and " player" or " players")) or "",
+        "Levels gained while you were offline are counted when you next log in.")
+    set("active", s.active, s.members > 0 and (math.floor(s.active / s.members * 100 + 0.5) .. "%") or "", s.online .. " online now")
+    set("avg", s.members > 0 and string.format("%.1f", s.avg) or "-", s.maxed > 0 and (s.maxed .. " at " .. GC.MaxLevel()) or "")
+
+    local n, long = #s.buckets, (s.to - s.from) > 2 * 86400
+    local lv, fl = {}, {}
+    for i, b in ipairs(s.buckets) do
+        local label
+        if n == 7 then label = date("%a", b.to - 1)
+        elseif i == 1 then label = date(long and "%d %b" or "%H:%M", b.from)
+        elseif i == n then label = "Now" end
+        local when = date("%d %b %H:%M", b.from) .. " to " .. date("%d %b %H:%M", b.to)
+        lv[i] = { up = b.levels, label = label, tip = function(tt)
+            tt:AddLine(when); tt:AddLine(b.levels .. (b.levels == 1 and " level gained" or " levels gained"), 1, 1, 1) end }
+        fl[i] = { up = b.joined, down = b.left, label = label, tip = function(tt)
+            tt:AddLine(when); tt:AddLine(b.joined .. " joined", 1, 1, 1); tt:AddLine(b.left .. " left", 1, 1, 1) end }
+    end
+    UI.levelChart:SetBars(lv, "No levels seen in this period yet")
+    UI.flowChart:SetBars(fl, "Nobody joined or left")
+    local br = {}
+    for i, b in ipairs(s.brackets) do
+        br[i] = { up = b.n, label = b.label, show = true, tip = function(tt)
+            tt:AddLine("Level " .. b.range); tt:AddLine(b.n .. (b.n == 1 and " member" or " members"), 1, 1, 1) end }
+    end
+    UI.bracketChart:SetBars(br, "Waiting for the guild roster")
+
+    local top = s.classes[1] and s.classes[1].n or 1
+    for i, r in ipairs(UI.classCard.rows) do
+        local c = s.classes[i]
+        if c then
+            r.c = c
+            r.name:SetText(GC.ClassName(c.class))
+            r.bar:SetVertexColor(GC.ClassColor(c.class))
+            r.bar:SetSize(math.max(2, 88 * c.n / top), 7)
+            r.n:SetText(tostring(c.n))
+            r:Show()
+        else r:Hide() end
+    end
+
+    UI.levelList:SetData(s.levellers)
+    local todo, me = 0, GC.Key(GC.Me())
+    for _, x in ipairs(s.levellers) do if not x.done and x.inGuild and GC.Key(x.name) ~= me then todo = todo + 1 end end
+    UI.gzAll:SetEnabled(todo > 0)
+
+    local line = date("%d %b %H:%M", s.from) .. " to now"
+    if s.partial then line = line .. "  -  level tracking only began on " .. date("%d %b", s.partial) end
+    UI.foot:SetText(line)
+end
+
+---------------------------------------------------------------- activity
+local FILTERS = { { key = "all", label = "All activity" }, { key = "members", label = "Joins and leaves" },
+                  { key = "ranks", label = "Rank changes" }, { key = "levels", label = "Level-ups" },
+                  { key = "notes", label = "Notes" } }
+local ICON = {
+    join = "Spell_ChargePositive", invite = "INV_Letter_15", decline = "INV_Letter_15",
+    leave = "Spell_ChargeNegative", kick = "Spell_ChargeNegative", rename = "INV_Misc_Note_01",
+    promote = "Spell_Holy_PowerInfusion", demote = "Spell_Shadow_AntiShadow", leader = "INV_Crown_01",
+    level = "Spell_Holy_SurgeOfLight", note = "INV_Misc_Note_01", onote = "INV_Misc_Note_01", motd = "INV_Misc_Horn_01",
+}
+
+function UI.BuildActivity(p)
+    UI.searchA = searchBox(p)
+    UI.filterDrop = dropdown(p.tools, 140, FILTERS, function() return UI.filter end, function(k) UI.filter = k end)
+    UI.filterDrop:SetPoint("RIGHT", UI.searchA, "LEFT", -12, 0)
+
+    UI.activityList = T.List(p, PAGE_W, 16, function(box)
+        local r = rowBase(box)
+        r.icon = r:CreateTexture(nil, "ARTWORK")
+        r.icon:SetSize(15, 15)
+        r.icon:SetPoint("LEFT", r, "LEFT", 6, 0)
+        r.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+        r.what = cell(r, 28, 470)
+        r.when = text(r, "GameFontDisableSmall", "RIGHT")
+        r.when:SetPoint("RIGHT", r, "RIGHT", -6, 0)
+        r.head = text(r, "GameFontNormal")
+        r.head:SetPoint("LEFT", r, "LEFT", 6, 0)
+        tooltip(r, function(self, tt)
+            local e = self.entry
+            if not e then return end
+            tt:AddLine(GC.Stamp(e.t))
+            tt:AddLine(GC.Describe(e), 1, 1, 1, true)
+            if e.from and (e.k == "note" or e.k == "onote") then tt:AddLine("Was: \"" .. e.from .. "\"", 0.7, 0.7, 0.7, true) end
+            local src = { chat = "Seen live", log = "From the guild event log (time is approximate)", roster = "Spotted in the roster" }
+            tt:AddLine(src[e.src] or "", 0.5, 0.5, 0.5)
+        end)
+        return r
+    end, function(r, item)
+        local e = item.entry
+        r.entry = e
+        if not e then
+            r.head:SetText(item.head)
+            r.what:SetText(""); r.when:SetText(""); r.icon:Hide()
+            return
+        end
+        r.head:SetText("")
+        r.when:SetText(GC.Ago(e.t))
+        r.icon:SetTexture("Interface\\Icons\\" .. (ICON[e.k] or "INV_Misc_Note_01"))
+        r.icon:Show()
+        r.what:SetText("|cff" .. ((GC.KINDS[e.k] or {}).color or "ffffff") .. GC.Describe(e) .. "|r")
+    end, "Nothing matches.")
+    UI.activityList.box:SetPoint("TOPLEFT", p, "TOPLEFT", 0, 0)
+end
+
+function UI.ActivityData(g)
+    local out = {}
+    if not g then return out end
+    for _, e in ipairs(g.log) do
+        local meta = GC.KINDS[e.k]
+        if meta and (UI.filter == "all" or meta.cat == UI.filter)
+           and (UI.search == "" or GC.Describe(e):lower():find(UI.search, 1, true)) then
+            out[#out + 1] = e
+        end
+    end
+    table.sort(out, function(a, b) return a.t > b.t end)
+    return out
+end
+
+-- The same events with a heading before each day.
+function UI.ByDay(events)
+    local out, last = {}, nil
+    local today, yesterday = date("%Y%m%d", GC.Now()), date("%Y%m%d", GC.Now() - 86400)
+    for _, e in ipairs(events) do
+        local d = date("%Y%m%d", e.t)
+        if d ~= last then
+            last = d
+            out[#out + 1] = { head = d == today and "Today" or d == yesterday and "Yesterday" or date("%A %d %B %Y", e.t) }
+        end
+        out[#out + 1] = { entry = e }
+    end
+    return out
+end
+
+function UI.RefreshActivity(g)
+    if UI.filterDrop.GenerateMenu then UI.filterDrop:GenerateMenu() end
+    local events = UI.ActivityData(g)
+    UI.activityList:SetData(UI.ByDay(events))
+    UI.foot:SetText(g and (#events .. (#events == 1 and " event" or " events") .. "  -  tracking since " .. date("%d %b %Y", g.since or GC.Now()))
+        or "You are not in a guild.")
+end
+
+---------------------------------------------------------------- members
+local SORTS = { { "name", "Name", 0, 160 }, { "level", "Level", 160, 54 }, { "rank", "Rank", 214, 120 },
+                { "seen", "Last seen", 334, 90 }, { false, "Note", 424, 164 } }
+
+function UI.BuildMembers(p)
+    UI.searchM = searchBox(p)
+    local cbl = text(p.tools)
+    cbl:SetPoint("RIGHT", UI.searchM, "LEFT", -14, 0)
+    cbl:SetText("Away 14+ days")
+    local cb = CreateFrame("CheckButton", nil, p.tools, "UICheckButtonTemplate")
+    cb:SetSize(24, 24)
+    cb:SetPoint("RIGHT", cbl, "LEFT", -2, 0)
+    cb:SetScript("OnClick", function(self) UI.inactiveOnly = self:GetChecked() and true or false; UI.Refresh() end)
+    UI.inactiveCheck = cb
+
+    UI.sortButtons = {}
+    for _, s in ipairs(SORTS) do
+        local k = s[1]
+        local b = header(p, s[3], 0, s[4], s[2], k and function() UI.memberSort = k; UI.Refresh() end)
+        if k then UI.sortButtons[k] = b end
+    end
+
+    UI.memberList = T.List(p, PAGE_W, 15, function(box)
+        local r = rowBase(box)
+        r.name = cell(r, 8, 148)
+        r.lvl = cell(r, 168, 36)
+        r.rank = cell(r, 222, 108)
+        r.seen = cell(r, 342, 80)
+        r.note = cell(r, 432, 152)
+        r.note:SetTextColor(0.7, 0.7, 0.7)
+        tooltip(r, function(self, tt)
+            local m = self.member
+            if not m then return end
+            tt:AddLine(m.name, GC.ClassColor(m.class))
+            tt:AddLine("Level " .. tostring(m.lvl or "?") .. " " .. GC.ClassName(m.class) .. ", " .. tostring(m.rank or ""), 1, 1, 1)
+            if m.online then tt:AddLine("Online now" .. (m.zone and (" - " .. m.zone) or ""), 0.3, 1, 0.3)
+            elseif m.seen then tt:AddLine("Last seen " .. GC.Ago(m.seen), 0.8, 0.8, 0.8) end
+            local joined = m.joined or m.first
+            tt:AddLine(joined and ("Joined " .. GC.Stamp(joined)) or "Joined before tracking started", 0.7, 0.7, 0.7)
+            if m.note and m.note ~= "" then tt:AddLine("Note: " .. m.note, 1, 0.82, 0, true) end
+            if m.onote and m.onote ~= "" then tt:AddLine("Officer: " .. m.onote, 0.73, 0.67, 1, true) end
+        end)
+        return r
+    end, function(r, m)
+        r.member = m
+        r.name:SetText(m.name)
+        r.name:SetTextColor(GC.ClassColor(m.class))
+        r.lvl:SetText(tostring(m.lvl or ""))
+        r.rank:SetText(m.rank or "")
+        r.note:SetText(m.note or "")
+        if m.online then
+            r.seen:SetText("|cff55ee55Online|r")
+        elseif m.seen then
+            local days = (GC.Now() - m.seen) / 86400
+            local col = days >= 30 and "ff5555" or days >= 14 and "ffaa33" or "cccccc"
+            r.seen:SetText("|cff" .. col .. GC.Ago(m.seen) .. "|r")
+        else
+            r.seen:SetText("|cff888888?|r")
+        end
+    end, "Nobody matches.")
+    UI.memberList.box:SetPoint("TOPLEFT", p, "TOPLEFT", 0, -22)
+end
+
+function UI.MemberData(g)
+    local out = {}
+    if not g or not g.roster then return out end
+    local t = GC.Now()
+    for _, m in pairs(g.roster) do
+        local away = (not m.online) and m.seen and (t - m.seen) >= 14 * 86400
+        local hay = ((m.name or "") .. " " .. (m.rank or "") .. " " .. (m.note or "") .. " " .. GC.ClassName(m.class)):lower()
+        if (not UI.inactiveOnly or away) and (UI.search == "" or hay:find(UI.search, 1, true)) then
+            m.joined = GC.JoinedAt(g, m.name)
+            out[#out + 1] = m
+        end
+    end
+    local s = UI.memberSort
+    table.sort(out, function(a, b)
+        if s == "rank" and (a.ri or 99) ~= (b.ri or 99) then return (a.ri or 99) < (b.ri or 99) end
+        if s == "level" and (a.lvl or 0) ~= (b.lvl or 0) then return (a.lvl or 0) > (b.lvl or 0) end
+        if s == "seen" then
+            local as = a.online and math.huge or (a.seen or 0)
+            local bs = b.online and math.huge or (b.seen or 0)
+            if as ~= bs then return as > bs end
+        end
+        return (a.name or "") < (b.name or "")
+    end)
+    return out
+end
+
+function UI.RefreshMembers(g)
+    for k, b in pairs(UI.sortButtons) do
+        if k == UI.memberSort then b:LockHighlight() else b:UnlockHighlight() end
+    end
+    UI.inactiveCheck:SetChecked(UI.inactiveOnly)
+    local data = UI.MemberData(g)
+    UI.memberList:SetData(data)
+    if not g or not g.roster then
+        UI.foot:SetText(g and "Waiting for the guild roster..." or "You are not in a guild.")
+        return
+    end
+    local total, online, away30 = 0, 0, 0
+    for _, m in pairs(g.roster) do
+        total = total + 1
+        if m.online then online = online + 1 end
+        if not m.online and m.seen and GC.Now() - m.seen >= 30 * 86400 then away30 = away30 + 1 end
+    end
+    UI.foot:SetText(string.format("%s%d members  -  %d online  -  %d away 30+ days",
+        #data ~= total and ("Showing " .. #data .. " of ") or "", total, online, away30))
+end
+
+---------------------------------------------------------------- raid points
+function UI.BuildLoot(p)
+    local function amount()
+        local v = tonumber(UI.amountBox:GetText())
+        if not v then GC.Print("Type a number in Amount first.") end
+        return v
+    end
+    local function reason() return UI.reasonBox:GetText() or "" end
+    local function picked()
+        if UI.pickedName then return UI.pickedName end
+        local t = GC.UnitFull("target")
+        if t and UnitIsPlayer and UnitIsPlayer("target") then return t end
+        GC.Print("Click a name in the list (or target a player) first.")
+    end
+    local function decay()
+        local v = amount(); if not v then return end
+        if v <= 0 or v > 100 then GC.Print("Decay needs a percent between 1 and 100 in Amount.") return end
+        GC.Decay(v)
+    end
+    local function undo()
+        local h = GC.Undo()
+        GC.Print(h and ("Undid: " .. GC.DescribeHist(h)) or "Nothing to undo.")
+    end
+
+    UI.lootMenu = button(p.tools, "More options", 110, function(self)
+        if not MenuUtil then return end
+        MenuUtil.CreateContextMenu(self, function(_, root)
+            root:CreateButton("Undo last change", undo)
+            root:CreateButton("Decay everyone by Amount %", decay)
+            root:CreateButton("Announce standings to the raid", function() GC.Announce() end)
+            root:CreateButton("Export as text", function() UI.ShowExport() end)
+        end)
+    end)
+    UI.lootMenu:SetPoint("RIGHT", p.tools, "RIGHT", -4, 0)
+
+    -- standings
+    header(p, 0, 0, 140, "Player")
+    UI.standHead = header(p, 140, 0, 60, "SP")
+    UI.standList = T.List(p, 200, 15, function(box)
+        local r = rowBase(box)
+        r.name = cell(r, 8, 122)
+        r.pts = text(r, nil, "RIGHT"); r.pts:SetPoint("RIGHT", r, "RIGHT", -6, 0)
+        r:SetScript("OnClick", function(self)
+            UI.pickedName = (UI.pickedName ~= self.who) and self.who or nil
+            UI.Refresh()
+        end)
+        return r
+    end, function(r, s)
+        r.who = s.name
+        r.name:SetText(s.name)
+        local L = GC.Loot()
+        local cls = L and L.class[s.name]
+        if not cls then
+            local g = GC.Guild()
+            if g and g.roster then
+                local k = GC.Key(s.name)
+                for _, m in pairs(g.roster) do if GC.Key(m.name) == k then cls = m.class break end end
+            end
+        end
+        r.name:SetTextColor(GC.ClassColor(cls))
+        r.pts:SetText(GC.Num(s.pts))
+        setSelected(r, UI.pickedName == s.name)
+    end, "No points yet. Get a raid together and use Award raid.")
+    UI.standList.box:SetPoint("TOPLEFT", p, "TOPLEFT", 0, -22)
+
+    -- drops / history
+    local X, W = 208, PAGE_W - 208
+    UI.dropsBtn = header(p, X, 0, W / 2, "Raid drops", function() UI.lootView = "drops"; UI.Refresh() end)
+    UI.histBtn = header(p, X + W / 2, 0, W / 2, "Points history", function() UI.lootView = "hist"; UI.Refresh() end)
+    UI.lootList = T.List(p, W, 10, function(box)
+        local r = rowBase(box)
+        r.main = cell(r, 8, W - 110)
+        r.side = text(r, nil, "RIGHT"); r.side:SetPoint("RIGHT", r, "RIGHT", -6, 0)
+        r:SetScript("OnClick", function(self)
+            if self.drop then
+                UI.pickedDrop = (UI.pickedDrop ~= self.drop.id) and self.drop.id or nil
+                UI.Refresh()
+            end
+        end)
+        tooltip(r, function(self, tt)
+            if self.drop then
+                if self.drop.link then pcall(tt.SetHyperlink, tt, self.drop.link) end
+                tt:AddLine("Looted by " .. self.drop.who .. " " .. GC.Ago(self.drop.t)
+                    .. (self.drop.zone and (" in " .. self.drop.zone) or ""), 0.8, 0.8, 0.8)
+                tt:AddLine(self.drop.cost and ("Charged " .. GC.Num(self.drop.cost) .. " " .. GC.S().label)
+                    or "Click to select, then Charge drop.", 1, 0.82, 0, true)
+            elseif self.hist then
+                tt:AddLine(GC.Stamp(self.hist.t))
+                tt:AddLine(GC.DescribeHist(self.hist), 1, 1, 1, true)
+            end
+        end)
+        return r
+    end, function(r, item)
+        r.drop, r.hist = nil, nil
+        if UI.lootView == "drops" then
+            r.drop = item
+            r.main:SetText(item.who .. ": " .. (item.link or "?"))
+            r.side:SetText(item.cost and ("|cffffd100-" .. GC.Num(item.cost) .. "|r") or "|cff888888Not charged|r")
+            setSelected(r, UI.pickedDrop == item.id)
+        else
+            r.hist = item
+            r.main:SetText(GC.DescribeHist(item))
+            r.side:SetText("|cff888888" .. GC.Ago(item.t) .. "|r")
+            setSelected(r, false)
+        end
+    end)
+    UI.lootList.box:SetPoint("TOPLEFT", p, "TOPLEFT", X, -22)
+
+    -- actions
+    local a = card(p, W, 92, "Change points")
+    a:SetPoint("BOTTOMRIGHT", p, "BOTTOMRIGHT", 0, 6)
+    UI.pickText = text(a, nil, "RIGHT")
+    UI.pickText:SetPoint("TOPRIGHT", a, "TOPRIGHT", -8, -7)
+    local al = text(a); al:SetPoint("TOPLEFT", a, "TOPLEFT", 8, -34); al:SetText("Amount")
+    UI.amountBox = editbox(a, 50); UI.amountBox:SetPoint("LEFT", al, "RIGHT", 10, 0); UI.amountBox:SetText("10")
+    local rl = text(a); rl:SetPoint("LEFT", UI.amountBox, "RIGHT", 14, 0); rl:SetText("Reason")
+    UI.reasonBox = editbox(a, 200); UI.reasonBox:SetPoint("LEFT", rl, "RIGHT", 10, 0)
+    local acts = {
+        { "Award raid", function()
+            local v = amount(); if not v then return end
+            local names = GC.GroupNames()
+            if #names <= 1 and not (IsInGroup and IsInGroup()) then GC.Print("You are not in a raid or group.") return end
+            GC.Award(names, v, reason())
+            GC.Print(string.format("Gave %s %s to %d players.", GC.Num(v), GC.S().label, #names))
+        end },
+        { "Add", function()
+            local v = amount(); local n = v and picked(); if not n then return end
+            GC.Award({ n }, math.abs(v), reason())
+        end },
+        { "Take away", function()
+            local v = amount(); local n = v and picked(); if not n then return end
+            GC.Award({ n }, -math.abs(v), reason())
+        end },
+        { "Charge drop", function()
+            local v = amount(); if not v then return end
+            if not UI.pickedDrop then GC.Print("Click a drop in the Raid drops list first.") return end
+            local d = GC.FindDrop(UI.pickedDrop)
+            if d and d.cost then GC.Print("That drop is already charged. Use Undo to change it.") return end
+            GC.Charge(UI.pickedDrop, math.abs(v))
+        end },
+    }
+    for i, b in ipairs(acts) do
+        button(a, b[1], 92, b[2]):SetPoint("BOTTOMLEFT", a, "BOTTOMLEFT", 8 + (i - 1) * 96, 8)
+    end
+end
+
+function UI.RefreshLoot(g)
+    UI.standHead:SetText(GC.S().label)
+    UI.standList:SetData(GC.Standings())
+    UI.pickText:SetText(UI.pickedName or "|cff888888Click a player to select them|r")
+    if UI.lootView == "drops" then UI.dropsBtn:LockHighlight(); UI.histBtn:UnlockHighlight()
+    else UI.histBtn:LockHighlight(); UI.dropsBtn:UnlockHighlight() end
+    local L, items = g and g.loot, {}
+    if L then
+        local src = UI.lootView == "drops" and L.drops or L.hist
+        for i = #src, 1, -1 do items[#items + 1] = src[i] end
+    end
+    UI.lootList.emptyText = UI.lootView == "drops" and "Epic loot from your raids shows up here." or "No points given out yet."
+    UI.lootList:SetData(items)
+    UI.foot:SetText(g and "Points are kept on this computer only." or "You are not in a guild.")
+end
+
+function UI.ShowExport()
+    if not UI.export then
+        local e = CreateFrame("Frame", "GuildChronicleExport", UIParent, "BasicFrameTemplateWithInset")
+        e:SetSize(260, 320)
+        e:SetPoint("CENTER")
+        e:SetFrameStrata("DIALOG")
+        local sf = CreateFrame("ScrollFrame", nil, e, "UIPanelScrollFrameTemplate")
+        sf:SetPoint("TOPLEFT", e, "TOPLEFT", 12, -30)
+        sf:SetPoint("BOTTOMRIGHT", e, "BOTTOMRIGHT", -30, 12)
+        local box = CreateFrame("EditBox", nil, sf)
+        box:SetMultiLine(true)
+        box:SetFontObject(ChatFontNormal)
+        box:SetWidth(210)
+        box:SetAutoFocus(false)
+        box:SetScript("OnEscapePressed", function() e:Hide() end)
+        sf:SetScrollChild(box)
+        e.box = box
+        if UISpecialFrames then tinsert(UISpecialFrames, "GuildChronicleExport") end
+        UI.export = e
+    end
+    UI.export.box:SetText("name," .. GC.S().label .. "\n" .. GC.ExportText())
+    UI.export:Show()
+    UI.export.box:HighlightText()
+    UI.export.box:SetFocus()
+end
+
+---------------------------------------------------------------- /gch
+function UI.Open(tab)
+    if not GC.GuildName() then GC.Print("You are not in a guild.") return end
+    local ok, why = page:OpenWindow(tab)
+    if not ok then GC.Print(why) end
+end

@@ -1,7 +1,7 @@
 -- Guild Chronicle: guild history, member activity and a raid points (SP) ledger.
 local GC = {}
 GuildChronicle = GC
-GC.version = "1.0.0"
+GC.version = "2.1.0"
 
 GC.DEFAULTS = {
     levels = "milestones",   -- "milestones" (every 10 + max level) or "all"
@@ -11,6 +11,7 @@ GC.DEFAULTS = {
     announceCharges = true,  -- tell the raid when a drop is charged
     loginSummary = true,
     maxLog = 3000,
+    range = "7d",            -- time range shown on the Dashboard
 }
 
 local SRC_RANK = { chat = 3, log = 2, roster = 1 }
@@ -241,9 +242,20 @@ GC.SYS = {
     { "ERR_GUILD_DECLINE_S",         function(a) return { k = "decline", who = a } end },
 }
 
+-- Forever has no realms: names are "First Surname", and the unit APIs return the two halves separately.
+function GC.UnitFull(unit)
+    local get = UnitNameUnmodified or UnitName
+    if not get then return nil end
+    local first, surname = get(unit)
+    if not safe(first) or type(first) ~= "string" or first == "" then return nil end
+    if safe(surname) and type(surname) == "string" and surname ~= "" and not first:find(" ", 1, true) then
+        return first .. " " .. surname
+    end
+    return first
+end
+
 function GC.Me()
-    local n = UnitName and UnitName("player")
-    return safe(n) and n or nil
+    return GC.UnitFull("player")
 end
 
 function GC.ParseSystem(msg)
@@ -401,6 +413,7 @@ function GC.ScanRoster()
         return
     end
     if prevCount > 0 then GC.Diff(g, prev, cur, g.lastScan or t, t) end
+    if GC.OnScan then GC.OnScan(g, prevCount > 0 and prev or nil, cur, t) end
     for id, m in pairs(cur) do
         local p = prev and prev[id]
         if p then
@@ -597,8 +610,8 @@ function GC.GroupNames()
         local me = GC.Me()
         if me then names[#names + 1] = me end
         for i = 1, math.max(0, n - 1) do
-            local name = UnitName("party" .. i)
-            if safe(name) and name then names[#names + 1] = GC.Short(name) end
+            local name = GC.UnitFull("party" .. i)
+            if name then names[#names + 1] = GC.Short(name) end
         end
     end
     return names
@@ -779,11 +792,6 @@ f:SetScript("OnEvent", function(_, event, a1)
         C_Timer.After(4, function() GC.RequestRoster(); GC.RequestEventLog() end)
         C_Timer.After(40, GC.FlushSummary)
         C_Timer.After(300, heartbeat)
-        if GC.UI and GC.UI.TryAttach then GC.UI.TryAttach() end
-    elseif event == "ADDON_LOADED" then
-        if (a1 == "Blizzard_Communities" or a1 == "Blizzard_GuildUI") and GC.UI and GC.UI.TryAttach then
-            GC.UI.TryAttach()
-        end
     elseif event == "GUILD_ROSTER_UPDATE" then
         queueScan()
     elseif event == "GUILD_EVENT_LOG_UPDATE" then
@@ -799,7 +807,7 @@ f:SetScript("OnEvent", function(_, event, a1)
         if GC.UI and GC.UI.Refresh then GC.UI.Refresh() end
     end
 end)
-for _, e in ipairs({ "PLAYER_LOGIN", "ADDON_LOADED", "GUILD_ROSTER_UPDATE", "GUILD_EVENT_LOG_UPDATE",
+for _, e in ipairs({ "PLAYER_LOGIN", "GUILD_ROSTER_UPDATE", "GUILD_EVENT_LOG_UPDATE",
                      "CHAT_MSG_SYSTEM", "GUILD_MOTD", "CHAT_MSG_LOOT", "PLAYER_GUILD_UPDATE" }) do
     f:RegisterEvent(e)
 end
@@ -813,7 +821,7 @@ SlashCmdList.GUILDCHRONICLE = function(msg)
     cmd = (cmd or ""):lower()
     local S = GC.S()
     if cmd == "" or cmd == "show" then
-        if GC.UI then GC.UI.Toggle() end
+        if GC.UI then GC.UI.Open() end
     elseif cmd == "label" and rest ~= "" then
         S.label = rest:sub(1, 12); GC.Print("Points are now called " .. S.label .. ".")
         if GC.UI then GC.UI.Refresh() end

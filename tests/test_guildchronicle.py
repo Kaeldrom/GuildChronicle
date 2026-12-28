@@ -22,25 +22,64 @@ Widget.__index = function(t, k)
 end
 function Widget:SetScript(k, fn) self.scripts[k] = fn end
 function Widget:HookScript(k, fn) self.hooks[k] = fn end
-function Widget:CreateFontString() return CreateFrame("FontString") end
-function Widget:CreateTexture() return CreateFrame("Texture") end
+function Widget:CreateFontString(a, b, c) return NewRegion(self, "FontString", a, b, c) end
+function Widget:CreateTexture(a, b, c) return NewRegion(self, "Texture", a, b, c) end
 function Widget:SetText(t) self.text = t end
 function Widget:GetText() return self.text or "" end
 function Widget:Show() self.shown = true; if self.scripts.OnShow then self.scripts.OnShow(self) end end
 function Widget:Hide() self.shown = false end
 function Widget:IsShown() return self.shown == true end
-function Widget:GetChecked() return self.checked end
+function Widget:GetChecked() return self.checked == true end
+function Widget:SetChecked(v) self.checked = v and true or false end
+function Widget:SetEnabled(v) self.enabled = v end
+function Widget:SetSize(w, h) self.w, self.h = w, h end
+function Widget:SetWidth(w) self.w = w end
+function Widget:SetHeight(h) self.h = h end
+function Widget:SetPoint(...) self.points = self.points or {}; table.insert(self.points, { ... }) end
+function Widget:SetAllPoints(o) self.points = { { "TOPLEFT", o or self.parent, "TOPLEFT", 0, 0 }, { "BOTTOMRIGHT", o or self.parent, "BOTTOMRIGHT", 0, 0 } } end
+function Widget:ClearAllPoints() self.points = {} end
+function Widget:SetTexture(t) self.tex = t end
+function Widget:SetVertexColor(r, g, b, a) self.color = { r, g, b, a or 1 } end
+function Widget:SetTextColor(r, g, b) self.color = { r, g, b, 1 } end
+function Widget:SetAlpha(a) self.alpha = a end
+function Widget:SetJustifyH(j) self.justify = j end
 function Widget:RegisterEvent(e) self.events[e] = true end
 function Widget:LockHighlight() self.locked = true end
 function Widget:UnlockHighlight() self.locked = false end
 function Widget:Click() self.scripts.OnClick(self) end
 function CreateFrame(kind, name, parent, template)
-  local f = setmetatable({ scripts = {}, hooks = {}, events = {}, kind = kind, name = name, parent = parent }, Widget)
+  local f = setmetatable({ scripts = {}, hooks = {}, events = {}, kind = kind, name = name, parent = parent, template = template, shown = true }, Widget)
+  if template == "RightSideTabTemplate" then f.Icon = CreateFrame("Texture", nil, f) end
   if parent and type(parent) == "table" then parent.kids = parent.kids or {}; table.insert(parent.kids, f) end
   if name then _G[name] = f end
   return f
 end
+function NewRegion(parent, kind, name, layer, template)
+  local f = CreateFrame(kind, nil, parent, template); f.layer = layer; return f
+end
+function hooksecurefunc(t, k, fn) local o = t[k]; t[k] = function(...) o(...); fn(...) end end
+function ShowUIPanel(f) f:Show() end
 UIParent = CreateFrame("Frame")
+function NewCommunitiesFrame()
+  local c = CreateFrame("Frame", "CommunitiesFrame", UIParent); c.shown = false; c.w, c.h = 814, 426
+  for _, k in ipairs({"ChatTab","RosterTab","GuildBenefitsTab","GuildInfoTab","GuildPreferredPlaySettingsTab"}) do
+    c[k] = CreateFrame("CheckButton", nil, c, "blizzard"); c[k].displayMode = k; c[k].w, c[k].h = 32, 32
+    c[k].scripts.OnClick = function(b) b:SetChecked(true); c:SetDisplayMode(b.displayMode) end
+  end
+  c.ChatEditBox = CreateFrame("EditBox", nil, c, "blizzard"); c.GuildMemberDetailFrame = CreateFrame("Frame", nil, c, "blizzard")
+  c.isGuild = true
+  function c:GetFrameStrata() return "MEDIUM" end
+  c.Chat = CreateFrame("Frame", nil, c, "blizzard"); c.Chat.ScrollBar = CreateFrame("Frame", nil, c.Chat, "blizzard"); c.Chat.ScrollBar.strata = "HIGH"
+  function c.Chat.ScrollBar:SetFrameStrata(s) self.strata = s end
+  function c:IsShowingApplicantList() return false end
+  function c:UpdateCommunitiesTabs()
+    for _, k in ipairs({"ChatTab","RosterTab"}) do self[k].shown = true end
+    self.GuildInfoTab.shown = self.isGuild; self.GuildBenefitsTab.shown = false; self.GuildPreferredPlaySettingsTab.shown = false
+    for _, k in ipairs({"ChatTab","RosterTab","GuildInfoTab"}) do self[k]:SetChecked(self[k].displayMode == self.displayMode) end
+  end
+  function c:SetDisplayMode(m) if self.displayMode == m then return end self.displayMode = m; self:UpdateCommunitiesTabs() end
+  c:SetDisplayMode("ChatTab")
+end
 PRINTED = {}
 DEFAULT_CHAT_FRAME = { AddMessage = function(self, m) PRINTED[#PRINTED+1] = m end }
 GameTooltip = CreateFrame("Frame")
@@ -101,7 +140,7 @@ def check(name, cond):
 
 lua = L.LuaRuntime(unpack_returned_tuples=True)
 lua.execute(MOCK)
-for fn in ("Core.lua", "UI.lua"):
+for fn in ("GuildTabs.lua", "Core.lua", "Stats.lua", "Window.lua"):
     with open(os.path.join(ROOT, fn), encoding="utf-8") as fh:
         lua.execute(fh.read(), )
 G = lua.globals()
@@ -260,47 +299,94 @@ check("export csv", "Player29,30" in ev("GuildChronicle.ExportText()"))
 ev("SlashCmdList.GUILDCHRONICLE('label DKP')")
 check("rename label", ev("GuildChronicle.S().label") == "DKP" and ev("GuildChronicle.AnnounceLines()[1]").startswith("DKP standings"))
 
+# ---------- level gains and dashboard stats
+UIX = "GuildChronicle.UI."
+def stat(expr, key): return ev("GuildChronicle.Stats(GuildChronicle.Guild(), '%s').%s" % (key, expr))
+def scan(*rows):
+    roster(rows); ev("GuildChronicle.ScanRoster()")
+R = ['{name="Annie Oak", rank="Member", ri=3, lvl=%d, guid="G1", online=true}',
+     '{name="Bob", rank="Officer", ri=1, lvl=60, guid="G2", days=3}',
+     '{name="Cid", rank="Member", ri=3, lvl=%d, guid="G3", note="main tank", days=0, class="PRIEST"}',
+     '{name="Eve", rank="Initiate", ri=4, lvl=5, guid="G5", online=true}']
+scan(R[0] % 28, R[1], R[2] % 41, R[3])
+ev("GuildChronicle.Guild().gains = {}; GuildChronicle.Guild().gz = nil; NOW = NOW + 40*86400")
+scan(R[0] % 28, R[1], R[2] % 41, R[3])
+left_at = ev("NOW")
+ev("NOW = NOW + 2*86400")
+scan(R[0] % 31, R[1], R[2] % 42, R[3])
+check("away marker set after a real gap", ev("GuildChronicle.Guild().awaySince") == left_at)
+ev("NOW = NOW + 300")
+scan(R[0] % 32, R[1], R[2] % 42, R[3])
+check("short relog keeps away marker", ev("GuildChronicle.Guild().awaySince") == left_at)
+check("levels summed across members", stat("levels", "7d") == 5)
+check("login range sees them", stat("levels", "login") == 5)
+check("same player merged", stat("levellers[1].from", "7d") == 28 and stat("levellers[1].to", "7d") == 32 and stat("levellers[1].gained", "7d") == 4)
+check("bucket totals match", ev("(function() local n=0 for _, b in ipairs(GuildChronicle.Stats(GuildChronicle.Guild(),'24h').buckets) do n=n+b.levels end return n end)()") == 5)
+ev("NOW = NOW + 2*86400")
+check("range filter excludes old gains", stat("levels", "24h") == 0 and stat("levels", "7d") == 5)
+ev("GuildChronicle.Add({k='join', who='Fay', src='chat'}); GuildChronicle.Add({k='kick', who='Gus', src='chat'}); GuildChronicle.Add({k='leave', who='Hal', src='chat'})")
+check("joined and left counted", stat("joined", "24h") == 1 and stat("left", "24h") == 2 and stat("kicked", "24h") == 1)
+check("brackets cover everyone", ev("(function() local n=0 for _, b in ipairs(GuildChronicle.Stats(GuildChronicle.Guild(),'7d').brackets) do n=n+b.n end return n end)()") == stat("members", "7d") == 4)
+check("max level bracket", stat("maxed", "7d") == 1 and ev("(function() local b=GuildChronicle.Stats(GuildChronicle.Guild(),'7d').brackets return b[#b].label end)()") == "60")
+ev("SENT = {}")
+check("gz everyone", ev("GuildChronicle.Gratz(GuildChronicle.Stats(GuildChronicle.Guild(),'7d').levellers)") == 2 and ev("SENT[1]") == "GUILD:Gz Annie (32), Cid (42)!")
+check("gz not repeated", ev("GuildChronicle.Gratz(GuildChronicle.Stats(GuildChronicle.Guild(),'7d').levellers)") == 0 and ev("#SENT") == 1)
+scan(R[0] % 33, R[1], R[2] % 42, R[3])
+check("gz again after a new level", ev("GuildChronicle.Gratz(GuildChronicle.Stats(GuildChronicle.Guild(),'7d').levellers)") == 1 and ev("SENT[2]") == "GUILD:Gz Annie on level 33!")
+
+ev("OLD_UNITNAME = UnitName; function UnitNameUnmodified(u) if u == 'player' then return 'Annie', 'Oak' end end")
+scan(R[0] % 34, R[1], R[2] % 42, R[3])
+check("own full name", ev("GuildChronicle.Me()") == "Annie Oak")
+check("no gz to yourself", ev("GuildChronicle.Gratz(GuildChronicle.Stats(GuildChronicle.Guild(),'7d').levellers)") == 0)
+ev("UnitNameUnmodified = nil")
+
 # ---------- UI
+ev("NewCommunitiesFrame()")
+G.GuildTabs.watcher.scripts.OnEvent(None, "ADDON_LOADED", "Blizzard_Communities")
+C = "CommunitiesFrame."
+check("side tab added below guild info", ev(UIX+"page.sideTab:IsShown() and "+UIX+"page.sideTab.points[1][2] == CommunitiesFrame.GuildInfoTab"))
+check("side tab named", ev(UIX+"page.sideTab.tooltip") == "Guild Chronicle")
 ev("SlashCmdList.GUILDCHRONICLE('')")
-check("window opens", ev("GuildChronicleFrame:IsShown()"))
+check("/gch opens the guild window on our page", ev("CommunitiesFrame:IsShown() and GuildChronicleFrame:IsShown()"))
+check("dashboard is first", ev(UIX+"pages.dash:IsShown() and not "+UIX+"pages.activity:IsShown()"))
+check("only our tab is lit", ev(UIX+"page.sideTab:GetChecked() and not CommunitiesFrame.ChatTab:GetChecked()"))
+ev("CommunitiesFrame:UpdateCommunitiesTabs()")
+check("stays lit when Blizzard refreshes", ev(UIX+"page.sideTab:GetChecked() and not CommunitiesFrame.ChatTab:GetChecked()"))
+check("chat scroll bar lowered while open", ev("CommunitiesFrame.Chat.ScrollBar.strata") == "MEDIUM")
+ev("CommunitiesFrame.ChatTab:Click()")
+check("chat scroll bar restored on close", ev("CommunitiesFrame.Chat.ScrollBar.strata") == "HIGH")
+check("same-mode Blizzard tab closes our page", ev("not GuildChronicleFrame:IsShown() and CommunitiesFrame.ChatTab:GetChecked() and not "+UIX+"page.sideTab:GetChecked()"))
+ev(UIX+"page.sideTab:Click()"); ev("CommunitiesFrame.RosterTab:Click()")
+check("other Blizzard tab closes our page", ev("not GuildChronicleFrame:IsShown() and CommunitiesFrame.RosterTab:GetChecked() and not CommunitiesFrame.ChatTab:GetChecked()"))
+ev(UIX+"page.sideTab:Click(); CommunitiesFrame.isGuild = false; CommunitiesFrame:UpdateCommunitiesTabs()")
+check("hidden for a community", ev("not GuildChronicleFrame:IsShown() and not "+UIX+"page.sideTab:IsShown()"))
+ev("CommunitiesFrame.isGuild = true; CommunitiesFrame:UpdateCommunitiesTabs(); "+UIX+"page.sideTab:Click()")
+for k in ("24h", "7d", "30d", "login"):
+    ev("GuildChronicle.S().range = '%s'; %sRefresh()" % (k, UIX))
+    check("dashboard renders " + k, ev(UIX+"tiles.levels.value:GetText()") == str(int(stat("levels", k))))
 for tab in ("activity", "members", "loot"):
-    ev("GuildChronicle.UI.ShowTab('%s')" % tab)
-    check("tab %s renders" % tab, ev("GuildChronicle.UI.pages.%s:IsShown()" % tab))
-check("loot tab label", ev("GuildChronicle.UI.tabs.loot:GetText()") == "Raid DKP")
-ev("GuildChronicle.UI.ShowTab('activity')")
-check("activity list filled", ev("GuildChronicle.UI.activityList.rows[1].what:GetText()") != "")
-ev("GuildChronicle.UI.filter = 'ranks'; GuildChronicle.UI.Refresh()")
-check("filter ranks", all(ev("GuildChronicle.UI.activityList.data[%d].k" % i) in ("promote", "demote", "leader")
-                        for i in range(1, ev("#GuildChronicle.UI.activityList.data") + 1)))
-ev("GuildChronicle.UI.filter = 'all'; GuildChronicle.UI.search = 'dee'; GuildChronicle.UI.Refresh()")
-check("search", ev("#GuildChronicle.UI.activityList.data") >= 1 and "Dee" in ev("GuildChronicle.Describe(GuildChronicle.UI.activityList.data[1])"))
-ev("GuildChronicle.UI.search = ''")
-ev("GuildChronicle.UI.ShowTab('members')")
-check("members summary", "4 members" in ev("GuildChronicle.UI.memberSummary:GetText()"))
-ev("GuildChronicle.Guild().roster.G2.seen = NOW - 20*86400")
-ev("GuildChronicle.UI.inactiveOnly = true; GuildChronicle.UI.Refresh()")
-check("inactive filter", ev("#GuildChronicle.UI.memberList.data") == 1 and ev("GuildChronicle.UI.memberList.data[1].name") == "Bob")
-ev("GuildChronicle.UI.ShowTab('loot')")
-check("standings shown", ev("GuildChronicle.UI.standList.rows[1].name:GetText()") == "Player29")
-ev("GuildChronicle.UI.amountBox:SetText('5')")
-ev("GuildChronicle.UI.standList.rows[1]:Click()")
-check("select name", ev("GuildChronicle.UI.pickedName") == "Player29")
-check("list scrolls", ev("(function() local l = GuildChronicle.UI.standList; l:Scroll(5); return l.offset end)()") == 5)
-
-# attach to the Guild & Communities window
-ev("CommunitiesFrame = CreateFrame('Frame', 'CommunitiesFrame', UIParent); CommunitiesFrame.RosterTab = CreateFrame('Button')")
-fire("ADDON_LOADED", "Blizzard_Communities")
-check("toggle button added", ev("GuildChronicle.UI.toggleButtons and #GuildChronicle.UI.toggleButtons") == 1)
-ev("GuildChronicleFrame:Hide(); CommunitiesFrame:Show()")
-ev("GuildChronicle.UI.toggleButtons[1]:Click()")
-check("docks beside window", ev("GuildChronicleFrame:IsShown() and GuildChronicle.UI.docked"))
-ev("CommunitiesFrame.hooks.OnHide()")
-check("closes with window", not ev("GuildChronicleFrame:IsShown()"))
-fire("ADDON_LOADED", "Blizzard_Communities")
-check("attaches once", ev("#GuildChronicle.UI.toggleButtons") == 1)
-
-ev("IN_GUILD = false; GuildChronicle.UI.Open('activity')")
-check("no guild message", "not in a guild" in ev("GuildChronicle.UI.activityFoot:GetText()"))
+    ev(UIX+"ShowTab('%s')" % tab)
+    check("tab %s renders" % tab, ev(UIX+"pages.%s:IsShown()" % tab))
+check("loot tab label", ev(UIX+"tabs.loot:GetText()") == "Raid DKP")
+ev(UIX+"ShowTab('activity')")
+check("activity grouped by day", ev(UIX+"activityList.rows[1].head:GetText()") == "Today" and ev(UIX+"activityList.rows[2].what:GetText()") != "")
+ev(UIX+"filter = 'ranks'")
+check("filter ranks", ev("(function() for _, e in ipairs("+UIX+"ActivityData(GuildChronicle.Guild())) do if GuildChronicle.KINDS[e.k].cat ~= 'ranks' then return false end end return true end)()"))
+ev(UIX+"filter = 'all'; "+UIX+"search = 'dee'")
+check("search", "Dee" in ev("GuildChronicle.Describe("+UIX+"ActivityData(GuildChronicle.Guild())[1])"))
+ev(UIX+"search = ''; "+UIX+"ShowTab('members')")
+check("members summary", "4 members" in ev(UIX+"foot:GetText()"))
+ev("GuildChronicle.Guild().roster.G2.seen = NOW - 20*86400; "+UIX+"inactiveOnly = true; "+UIX+"Refresh()")
+check("inactive filter", ev("#"+UIX+"memberList.data") == 1 and ev(UIX+"memberList.data[1].name") == "Bob")
+ev(UIX+"inactiveOnly = false; "+UIX+"ShowTab('loot')")
+check("standings shown", ev(UIX+"standList.rows[1].name:GetText()") == "Player29")
+ev(UIX+"standList.rows[1]:Click()")
+check("select name", ev(UIX+"pickedName") == "Player29")
+check("list scrolls", ev("(function() local l = "+UIX+"standList; l:Scroll(5); return l.offset end)()") == 5)
+n = ev("#CommunitiesFrame.kids"); G.GuildTabs.watcher.scripts.OnEvent(None, "ADDON_LOADED", "Blizzard_Communities")
+check("attaches once", ev("#CommunitiesFrame.kids") == n)
+ev("IN_GUILD = false; PRINTED = {}; "+UIX+"Open()")
+check("no guild message", "not in a guild" in ev("PRINTED[1]"))
 
 print("\n%d passed, %d failed" % (passed, failed))
 sys.exit(1 if failed else 0)
