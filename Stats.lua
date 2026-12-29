@@ -296,3 +296,17 @@ function GC.LastOn(g, ids)
     end
     return best
 end
+
+---------------------------------------------------------------- the main's name in chat: [Arlen Shadowsmith (Kreptor)]
+function GC.ChatName(event, name, ...)
+    if not GC.S().chatMains then return nil end
+    local guid, discord = select(12, ...), select(15, ...)
+    if type(discord) == "table" and GC.Safe(discord.lastOnlineGUID) and (discord.userID or 0) ~= 0 then guid = discord.lastOnlineGUID end
+    if not GC.Safe(guid) or type(guid) ~= "string" then return nil end
+    local g = GC.Guild()
+    if not g or not g.roster or not g.roster[guid] then return nil end
+    local main = GC.MainOf(g, guid)
+    if main == guid then return nil end
+    return name .. " |cffaaaaaa(" .. (g.roster[main].name:match("^%S+") or g.roster[main].name) .. ")|r"
+end
+if ChatFrameUtil and ChatFrameUtil.AddSenderNameFilter then ChatFrameUtil.AddSenderNameFilter(GC.ChatName) end

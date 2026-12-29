@@ -22,6 +22,15 @@ Widget.__index = function(t, k)
 end
 function Widget:SetScript(k, fn) self.scripts[k] = fn end
 function Widget:HookScript(k, fn) self.hooks[k] = fn end
+function Widget:GetScript(k) return self.scripts[k] end
+function Widget:SetAttribute(k, v) self.attr = self.attr or {}; self.attr[k] = v end
+function Widget:GetRect() return 100, 200, 400, 20 end
+function Widget:GetHeight() return self.h or 0 end
+function Widget:GetFrameStrata() return "MEDIUM" end
+function Widget:SetScale(v) self.scale = v end
+COMBAT = false
+function InCombatLockdown() return COMBAT end
+ChatFrameUtil = { AddSenderNameFilter = function(fn) NAMEFILTER = fn end }
 function Widget:CreateFontString(a, b, c) return NewRegion(self, "FontString", a, b, c) end
 function Widget:CreateTexture(a, b, c) return NewRegion(self, "Texture", a, b, c) end
 function Widget:SetText(t) self.text = t end
@@ -76,6 +85,10 @@ function NewCommunitiesFrame()
   end
   c.ChatEditBox = CreateFrame("EditBox", nil, c, "blizzard"); c.GuildMemberDetailFrame = CreateFrame("Frame", nil, c, "blizzard")
   c.isGuild = true
+  c.MemberList = CreateFrame("Frame", nil, c, "blizzard"); c.MemberList.h = 340
+  c.MemberList.ShowOfflineButton = CreateFrame("CheckButton", nil, c.MemberList, "blizzard")
+  local sb = CreateFrame("Frame", nil, c.MemberList, "blizzard"); c.MemberList.ScrollBox = sb; sb.rows = {}
+  function sb:GetFrames() return self.rows end
   function c:GetFrameStrata() return "MEDIUM" end
   c.Chat = CreateFrame("Frame", nil, c, "blizzard"); c.Chat.ScrollBar = CreateFrame("Frame", nil, c.Chat, "blizzard"); c.Chat.ScrollBar.strata = "HIGH"
   function c.Chat.ScrollBar:SetFrameStrata(s) self.strata = s end
@@ -496,14 +509,34 @@ MenuUtil = { CreateContextMenu = function(o, fn) MENU = MenuNode(); fn(o, MENU) 
 ev(UIX+"memberList.rows[1].scripts.OnEnter("+UIX+"memberList.rows[1])")
 tip = "\n".join(ev("TIP").values())
 check("tooltip has skills, spec and stats", all(x in tip for x in ("Guild Engineer", "Engineering 280/300 - Gnomish Engineer", "Cooking 300/300", "Item level 61", "Fury 31")))
-ev(UIX+"memberList.rows[2]:Click()")
-check("menu offers their own professions first", [k.t for k in ev("MENU.kids").values()] == ["Cid", "Promote, notes, remove...", "Guild Alchemist", "Guild Herbalist", "Other professions"])
-ev("MENU.kids[3].set()")
-check("menu gives the title", crafter(171) == "Cid" and ev("MENU.kids[3].get()") is True)
-ev("MENU.kids[3].set()")
+rclick = lambda n: ev("(function() local r = %smemberList.rows[%d]; r.scripts.OnClick(r, 'RightButton') end)()" % (UIX, n))
+rclick(2)
+kids = lambda: [k.t for k in ev("MENU.kids").values()]
+check("right click has one entry for professions", kids() == ["Cid", "Guild professions"])
+prof = [k.t for k in ev("MENU.kids[2].kids").values()]
+check("with every profession under it", len(prof) == ev("#GuildChronicle.PROFS") and "Guild Alchemist" in prof[0:12] and any(x.startswith("Guild Engineer") and "now Bob" in x for x in prof))
+al = prof.index("Guild Alchemist") + 1
+ev("MENU.kids[2].kids[%d].set()" % al)
+check("menu gives the title", crafter(171) == "Cid" and ev("MENU.kids[2].kids[%d].get()" % al) is True)
+ev("MENU.kids[2].kids[%d].set()" % al)
 check("menu takes it back", crafter(171) is None)
-ev("MYRANK = {'Member', 3}; "+UIX+"memberList.rows[2]:Click()")
-check("members see why not", len(list(ev("MENU.kids"))) == 3)
+ev("MYRANK = {'Member', 3}"); rclick(2)
+check("members don't get the professions entry", kids() == ["Cid"])
+
+# left click: passed on to the same member in Blizzard's list
+ev("CARD = "+UIX+"card; ROW2 = "+UIX+"memberList.rows[2]; SB = CommunitiesFrame.MemberList.ScrollBox; "+UIX+"PlaceCard(ROW2)")
+check("button lies over the row", ev("CARD:IsShown() and CARD.row == ROW2 and CARD.w == 400 and CARD.attr.type1") == "click")
+ev("SB.rows = { { memberInfo = { guid = 'G1' }, id = 1 }, { memberInfo = { guid = ROW2.member.id }, professionId = 5 }, { memberInfo = { guid = ROW2.member.id }, id = 3 }, {} }; CARD.scripts.PreClick(CARD, 'LeftButton')")
+check("left click goes to that member's own row", ev("CARD.attr.clickbutton1.id") == 3)
+ev("SB.rows = {}; CARD.scripts.PreClick(CARD, 'LeftButton')")
+check("offline members hidden: turns them on", ev("CARD.attr.clickbutton1 == CommunitiesFrame.MemberList.ShowOfflineButton"))
+ev("CommunitiesFrame.MemberList.ShowOfflineButton.checked = true; CARD.scripts.PreClick(CARD, 'LeftButton'); CARD.scripts.PostClick(CARD, 'LeftButton')")
+check("nothing to click: says so, never clicks the last one", ev("CARD.attr.clickbutton1") is None and "Couldn't open" in ev("PRINTED[#PRINTED]"))
+ev("GetNumGuildMembers = function() return 64 end; "+UIX+"FitTheirList(true)")
+check("their list shrinks so everybody has a row", 340 / ev("SB.scale") >= 64 * 20)
+ev(UIX+"FitTheirList(false)"); check("and goes back", ev("SB.scale") == 1)
+ev("MENU = nil; CARD.scripts.PostClick(CARD, 'RightButton')"); check("right click on the button opens the menu", ev("MENU ~= nil"))
+ev("CARD:Hide(); COMBAT = true; "+UIX+"PlaceCard(ROW2)"); check("never touched in combat", not ev("CARD:IsShown()")); ev("COMBAT = false")
 check("roster not polluted", ev("GuildChronicle.Guild().roster.G2.profs == nil and rawget(GuildChronicle.Guild().roster.G2, 'titles') == nil"))
 ev("NOW = NOW + 120"); scan(R[0] % 34, R[2] % 42, R[3], '{name="Fay", rank="Member", ri=3, lvl=9, guid="G9", online=true}')
 check("crafter who left no longer shown", crafter(202) is None and ev("GuildChronicle.Guild().profs.G2 == nil"))
@@ -661,6 +694,15 @@ eq("away means the whole person", rows(), ["Cat Gone"])
 ev(UIX+"memberFilter = 'chars'"); eq("every character on request", len(rows()), 4)
 ev(UIX+"memberFilter = 'all'; "+UIX+"search = 'ann away'"); eq("searching a main finds the alts too", rows(), ["Ann Away", "Bea Busy"])
 ev(UIX+"search = ''; "+UIX+"memberSort = 'seen'; GuildChronicle.ForgetLinks()")
+
+# ---------- the main's name in chat
+people(("Kreptor Kush", "", *O, 60, 2), ("Arlen Smith", "Kreptor's Alt.", *OA, 40, 1))
+ev("OLDGUILD = GuildChronicle.Guild; GuildChronicle.Guild = function() return LINKG end")
+said = lambda guid, extra="nil": ev("NAMEFILTER('CHAT_MSG_PARTY', 'Arlen Smith', 'hi', 'Arlen Smith', '', '', '', '', 0, 0, '', 0, 1, %s, nil, false, %s)" % (guid, extra))
+eq("alt's main shown", said("'ARLEN'"), "Arlen Smith |cffaaaaaa(Kreptor)|r")
+check("mains, strangers and system lines left alone", said("'KREPTOR'") is None and said("'X'") is None and said("nil") is None)
+eq("from Discord", said("''", "{ userID = 7, lastOnlineGUID = 'ARLEN' }"), "Arlen Smith |cffaaaaaa(Kreptor)|r")
+ev("SlashCmdList.GUILDCHRONICLE('names off')"); check("can be turned off", said("'ARLEN'") is None); ev("SlashCmdList.GUILDCHRONICLE('names on'); GuildChronicle.Guild = OLDGUILD")
 
 print("\n%d passed, %d failed" % (passed, failed))
 sys.exit(1 if failed else 0)

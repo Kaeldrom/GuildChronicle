@@ -2,6 +2,8 @@
 
 - **Mains and alts**: the Roster shows one row per person. Click the **+** to see their alts. Last seen covers all of their characters, so nobody looks away while they're on an alt.
 - It goes by the guild notes: "Sylas' Alt", "alt of Sylas", "main: Sylas", or just "Sylas" on a rank with "alt" in its name. Change the note and the link follows.
+- Alts have their main's name behind theirs in chat: `[Arlen Shadowsmith (Kreptor)]`. `/gch names off` turns it off.
+- **Left click** a member for Blizzard's member card, where you can change notes and rank. **Right click** for whisper, invite and **Guild professions**.
 - The filter menu has **Every character** for the full list. "Away 14+ days" now means none of a person's characters has been on.
 
 ## 2.2.0 - 2026-12-28

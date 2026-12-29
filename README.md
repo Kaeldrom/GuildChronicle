@@ -34,6 +34,8 @@ It walks you through getting a free API key from Blizzard, then fetches your gui
 
 ## Mains and alts
 
+In chat, an alt's name is followed by their main's: `[Arlen Shadowsmith (Kreptor)]`. `/gch names off` turns that off.
+
 The Roster groups each person's characters under their main, going by the public guild notes. These all work: `Sylas' Alt`, `alt of Sylas`, `main: Sylas`, or just `Sylas` if the rank has "alt" in its name. If two members share a first name, write the full name. The main's own note shouldn't name another character as its main.
 
 ## Guild crafters

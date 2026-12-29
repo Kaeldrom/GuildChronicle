@@ -585,29 +585,116 @@ function UI.MemberMenu(owner, m)
                 root:CreateButton("Invite to group", function() C_PartyInfo.InviteUnit(m.name) end)
             end
         end
-        root:CreateButton("Promote, notes, remove...", UI.BlizzardRoster)
-        if not GC.CanDesignate() then
-            root:CreateTitle("Only officers can choose the guild's crafters")
-            return
-        end
+        if not GC.CanDesignate() then return end
         local g = GC.Guild()
-        local function add(to, p)
+        local sub = root:CreateButton("Guild professions")
+        for _, p in ipairs(GC.PROFS) do
             local id, holder = GC.Crafter(g, p.id)
             local label = p.title
             if holder and id ~= m.id then label = label .. " |cff888888(now " .. holder.name .. ")|r" end
-            to:CreateCheckbox(label, function() return (GC.Crafter(g, p.id)) == m.id end, function()
+            sub:CreateCheckbox(label, function() return (GC.Crafter(g, p.id)) == m.id end, function()
                 GC.Designate(p.id, (GC.Crafter(g, p.id)) ~= m.id and m.id or nil)
             end)
         end
-        local known = {}
-        for _, list in ipairs({ m.profs and m.profs.list or {}, m.profs and m.profs.sec or {} }) do
-            for _, e in ipairs(list) do known[e.id] = true end
-        end
-        for _, p in ipairs(m.titles or {}) do known[p.id] = true end
-        for _, p in ipairs(GC.PROFS) do if known[p.id] then add(root, p) end end
-        local more = root:CreateButton(next(known) and "Other professions" or "Make them")
-        for _, p in ipairs(GC.PROFS) do if not known[p.id] then add(more, p) end end
     end)
+end
+
+---------------------------------------------------------------- left click: Blizzard's member card
+-- Addons aren't allowed to change guild notes, the game's own member card is. So a left click on our row is passed on,
+-- by a secure button lying over it, to the row for the same member in Blizzard's roster, which is still there behind
+-- our page. Nothing of Blizzard's is called or written to from here, or the game would block the note.
+local function theirList() return CommunitiesFrame and CommunitiesFrame.MemberList end
+
+-- Blizzard only makes rows for what fits in its list. Scaled down, everybody fits.
+function UI.FitTheirList(on)
+    local list = theirList()
+    local box = list and list.ScrollBox
+    if not box then return end
+    local scale = 1
+    if on then
+        local h, n = list:GetHeight() or 0, (GetNumGuildMembers() or 0) + 5
+        if h > 0 then scale = math.max(0.05, math.min(1, h / (n * 20))) end
+    end
+    if UI.theirScale ~= scale then UI.theirScale = scale; box:SetScale(scale) end
+end
+
+function UI.TheirRow(id)
+    local list = theirList()
+    if not list or not list.ScrollBox or not list.ScrollBox.GetFrames then return nil end
+    local found
+    for _, r in ipairs(list.ScrollBox:GetFrames() or {}) do
+        local info = r.memberInfo
+        if info and info.guid == id and not r.professionId then found = r end
+    end
+    return found
+end
+
+local function run(frame, script)
+    local fn = frame and frame:GetScript(script)
+    if fn then fn(frame) end
+end
+
+function UI.BuildCard()
+    local b = CreateFrame("Button", nil, UIParent, "SecureActionButtonTemplate")
+    UI.card = b
+    b:Hide()
+    b:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+    b:SetAttribute("useOnKeyDown", false)
+    b:SetAttribute("type1", "click")
+    b:SetScript("PreClick", function(self, key)
+        self.why = nil
+        if key ~= "LeftButton" or InCombatLockdown() then return end
+        local m, list = self.row and self.row.member, theirList()
+        local target = m and UI.TheirRow(m.id)
+        if m and not target and list and list.ShowOfflineButton and not list.ShowOfflineButton:GetChecked() then
+            target, self.why = list.ShowOfflineButton, "offline"
+        elseif not target then self.why = "none" end
+        self:SetAttribute("clickbutton1", target)
+    end)
+    b:SetScript("PostClick", function(self, key)
+        local m = self.row and self.row.member
+        if not m then return end
+        if key == "RightButton" then UI.MemberMenu(self.row, m)
+        elseif self.why == "offline" then GC.Print("Blizzard's list was hiding offline members. It shows them now: click again.")
+        elseif self.why == "none" then GC.Print("Couldn't open " .. m.name .. "'s card. Use the Blizzard's roster button for this one.") end
+    end)
+    b:EnableMouseWheel(true)
+    b:SetScript("OnMouseWheel", function(self, d)
+        UI.memberList:Scroll(-d * 3)
+        run(self.row, "OnEnter")
+    end)
+    b:SetScript("OnEnter", function(self) run(self.row, "OnEnter") end)
+    b:SetScript("OnLeave", function(self)
+        run(self.row, "OnLeave")
+        if self.row then self.row:UnlockHighlight() end
+        if not InCombatLockdown() then self:Hide() end
+    end)
+    b:RegisterEvent("PLAYER_REGEN_DISABLED")      -- still allowed to hide it at this moment
+    b:SetScript("OnEvent", function(self) self:Hide() end)
+    UI.memberList.box:HookScript("OnShow", function() UI.FitTheirList(true) end)
+    UI.memberList.box:HookScript("OnHide", function()
+        UI.FitTheirList(false)
+        if not InCombatLockdown() then b:Hide() end
+    end)
+    UI.FitTheirList(true)
+end
+
+function UI.PlaceCard(r)
+    local b = UI.card
+    if not b or not r.member or InCombatLockdown() then return end
+    local left, bottom, w, h = r:GetRect()
+    if not left then return end
+    local k = r:GetEffectiveScale() / UIParent:GetEffectiveScale()
+    local skip = r.member.alts and 22 or 0      -- leave the + free
+    if b.row and b.row ~= r then b.row:UnlockHighlight() end
+    b.row = r
+    b:SetFrameStrata(r:GetFrameStrata())
+    b:SetFrameLevel(r:GetFrameLevel() + 5)
+    b:ClearAllPoints()
+    b:SetPoint("BOTTOMLEFT", UIParent, "BOTTOMLEFT", (left + skip) * k, bottom * k)
+    b:SetSize((w - skip) * k, h * k)
+    r:LockHighlight()
+    b:Show()
 end
 
 function UI.BuildMembers(p)
@@ -631,7 +718,11 @@ function UI.BuildMembers(p)
         local r = rowBase(box)
         for _, c in ipairs(COLS) do r[c[4]] = cell(r, 0, 10) end      -- UI.LayoutCols puts them in place
         r:RegisterForClicks("LeftButtonUp", "RightButtonUp")
-        r:SetScript("OnClick", function(self) if self.member then UI.MemberMenu(self, self.member) end end)
+        r:SetScript("OnClick", function(self, key)      -- only gets here in combat, or beside the +
+            if not self.member then return end
+            if key == "RightButton" then UI.MemberMenu(self, self.member)
+            elseif InCombatLockdown() then GC.Print("The member card can't be opened in combat.") end
+        end)
         r.note:SetTextColor(0.7, 0.7, 0.7)
         r.fold = CreateFrame("Button", nil, r)
         r.fold:SetSize(14, 14)
@@ -665,8 +756,10 @@ function UI.BuildMembers(p)
             tt:AddLine(joined and ("Joined " .. GC.Stamp(joined)) or "Joined before tracking started", 0.7, 0.7, 0.7)
             if m.note and m.note ~= "" then tt:AddLine("Note: " .. m.note, 1, 0.82, 0, true) end
             if m.onote and m.onote ~= "" then tt:AddLine("Officer: " .. m.onote, 0.73, 0.67, 1, true) end
-            if GC.CanDesignate() then tt:AddLine("Click to choose the guild's crafters", 0.3, 1, 0.3) end
+            tt:AddLine("Left click: notes and rank", 0.3, 1, 0.3)
+            tt:AddLine(GC.CanDesignate() and "Right click: whisper, invite, guild professions" or "Right click: whisper, invite", 0.3, 1, 0.3)
         end)
+        r:HookScript("OnEnter", UI.PlaceCard)
         return r
     end
     function UI.FillMember(r, m)
@@ -693,6 +786,7 @@ function UI.BuildMembers(p)
     end
     UI.memberList = T.List(p, PAGE_W, 15, build, UI.FillMember, "Nobody matches.")
     UI.memberList.box:SetPoint("TOPLEFT", p, "TOPLEFT", 0, -22)
+    UI.BuildCard()
     UI.fitRow = build(p)      -- never shown, only for measuring
     UI.fitRow:Hide()
     UI.LayoutCols()

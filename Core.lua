@@ -1,9 +1,10 @@
 -- Guild Chronicle: guild history, member activity and a raid points (SP) ledger.
 local GC = {}
 GuildChronicle = GC
-GC.version = "2.3.0-beta1"
+GC.version = "2.3.0-beta2"
 
 GC.DEFAULTS = {
+    chatMains = true,        -- show the main's name after an alt's in chat
     levels = "milestones",   -- "milestones" (every 10 + max level) or "all"
     minQuality = 4,          -- 4 = epic; lowest loot quality recorded in raids
     label = "SP",            -- name of the raid points currency
@@ -841,10 +842,12 @@ SlashCmdList.GUILDCHRONICLE = function(msg)
         S.loginSummary = (rest == "on"); GC.Print("Login summary " .. rest .. ".")
     elseif cmd == "charges" and (rest == "on" or rest == "off") then
         S.announceCharges = (rest == "on"); GC.Print("Announcing charged loot to the raid: " .. rest .. ".")
+    elseif cmd == "names" and (rest == "on" or rest == "off") then
+        S.chatMains = (rest == "on"); GC.Print("Main's name after alts in chat: " .. rest .. ".")
     elseif cmd == "scan" then
         GC.RequestRoster(); GC.RequestEventLog(); GC.Print("Checking the roster and guild log...")
     else
         GC.Print("/gch - open | /gch roster | /gch label <name> | /gch quality <0-5> | /gch levels all|milestones | "
-            .. "/gch summary on|off | /gch charges on|off | /gch scan")
+            .. "/gch summary on|off | /gch charges on|off | /gch names on|off | /gch scan")
     end
 end
