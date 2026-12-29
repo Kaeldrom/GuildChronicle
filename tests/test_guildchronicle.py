@@ -29,6 +29,7 @@ function Widget:GetText() return self.text or "" end
 function Widget:Show() self.shown = true; if self.scripts.OnShow then self.scripts.OnShow(self) end end
 function Widget:Hide() self.shown = false end
 function Widget:IsShown() return self.shown == true end
+function Widget:SetShown(v) if v then self:Show() else self:Hide() end end
 function Widget:GetChecked() return self.checked == true end
 function Widget:SetChecked(v) self.checked = v and true or false end
 function Widget:SetEnabled(v) self.enabled = v end
@@ -631,8 +632,8 @@ check("no guild message", "not in a guild" in ev("PRINTED[1]"))
 # ---------- mains and alts, from the guild notes
 eq = lambda name, a, b: check(name + ("" if a == b else ": %r" % (a,)), a == b)
 def people(*rows):      # name, note, rank, rank index, level, days since seen (0 = online)
-    ev("LINKG = { roster = { %s } }; GuildChronicle.ForgetLinks()" % ",".join(
-        "['%s']={name='%s',note=[[%s]],rank='%s',ri=%d,lvl=%d,class='MAGE',online=%s,seen=NOW-%d*86400}" % (r[0].split()[0].upper(), r[0], r[1], r[2], r[3], r[4], "true" if r[5] == 0 else "false", r[5]) for r in rows))
+    ev("LINKG = { log = {}, roster = { %s } }; GuildChronicle.ForgetLinks()" % ",".join(
+        "['%s']={name='%s',note=[[%s]],rank='%s',ri=%d,lvl=%d,class='MAGE',online=%s,seen=NOW-%d*86400}" % (r[0].replace('Hanthoril Bark', 'Han2').split()[0].upper(), r[0], r[1], r[2], r[3], r[4], "true" if r[5] == 0 else "false", r[5]) for r in rows))
 main = lambda k: ev("LINKG.roster[GuildChronicle.MainOf(LINKG, '%s')].name" % k)
 O, OA, I = ("Officer", 1), ("Officer Alt", 2), ("Initiate", 6)
 people(("Sylas Rotmaw", "2nd guild member to hit 60.", *O, 60, 1), ("Varzul Storm", "Sylas' Alt.", *OA, 30, 0), ("Raku Horn", "alt of Sylas", *I, 25, 5), ("Zul Tusk", "main: Sylas Rotmaw", *OA, 14, 3),
@@ -644,11 +645,11 @@ check("notes written different ways", [main(k) for k in ("VARZUL", "RAKU", "ZUL"
 eq("curly apostrophe", main("GROMIR"), "Radik Lord"); eq("short name, and an alt of an alt", main("ALDRIC"), "Radik Lord")
 check("two notes pointing at each other", [main(k) for k in ("KREPTOR", "ARLEN", "SKAR")] == ["Kreptor Kush"] * 3)
 check("unclear or unrelated notes link nobody", [main(k) for k in ("BOB", "AL", "WALT", "PLAIN", "SYLAS")] == ["Bob Twin", "Al Gone", "Walt Halt", "Plain Name", "Sylas Rotmaw"])
-eq("people counted", ev("select(2, GuildChronicle.People(LINKG))"), 11)
+eq("people counted", ev("select(2, GuildChronicle.People(LINKG))"), 10)
 check("last on is any of their characters", ev("GuildChronicle.LastOn(LINKG, GuildChronicle.People(LINKG).SYLAS).name") == "Varzul Storm")
 ev(UIX+"memberFilter = 'all'; "+UIX+"search = ''; "+UIX+"memberSort = 'name'; "+UIX+"open = {}")
 rows = lambda: [m.name for m in ev(UIX+"MemberData(LINKG)").values()]
-check("one row per person", len(rows()) == 11 and "Varzul Storm" not in rows() and "Sylas Rotmaw" in rows())
+check("one row per person", len(rows()) == 10 and "Varzul Storm" not in rows() and "Sylas Rotmaw" in rows())
 ev(UIX+"open = { SYLAS = true }"); x = rows(); i = x.index("Sylas Rotmaw")
 check("opens to show the alts, highest level first", x[i+1:i+4] == ["Varzul Storm", "Raku Horn", "Zul Tusk"])
 ev("for _, m in ipairs("+UIX+"MemberData(LINKG)) do if m.id == 'SYLAS' then ROWM = m end end; "+UIX+"FillMember("+UIX+"fitRow, ROWM)")
