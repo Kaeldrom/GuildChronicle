@@ -12,6 +12,7 @@ lua.execute(r'''
 NOW = 0; for n, g in pairs(GuildChronicleDB.guilds) do if (g.lastScan or 0) > NOW then NOW = g.lastScan; GN = n end end
 NOW = NOW + 60
 function GetGuildInfo() return GN end
+CLASS_ICON_TCOORDS = setmetatable({}, { __index = function() return { 0, .25, 0, .25 } end })
 RAID_CLASS_COLORS = {}
 for k, v in pairs({WARRIOR={.78,.61,.43},PALADIN={.96,.55,.73},HUNTER={.67,.83,.45},ROGUE={1,.96,.41},PRIEST={1,1,1},SHAMAN={0,.44,.87},MAGE={.25,.78,.92},WARLOCK={.53,.53,.93},DRUID={1,.49,.04}}) do RAID_CLASS_COLORS[k]={r=v[1],g=v[2],b=v[3]} end
 function PanelTemplates_TabResize(t) t.w = #t:GetText() * 5.6 + 24; t.h = 32 end
@@ -19,7 +20,7 @@ function PanelTemplates_SelectTab(t) t.on = true end
 function PanelTemplates_DeselectTab(t) t.on = false end''')
 for f in ("GuildTabs.lua", "Core.lua", "Stats.lua", "Professions.lua", "Window.lua"): lua.execute(rd(os.path.join(ROOT, f)))
 lua.execute(r'''
-GuildChronicle.Init(); local g = GuildChronicle.Guild(); g.gains = {}; g.gainsSince = NOW - 40*86400; g.awaySince = NOW - 14*3600
+GuildChronicle.Init(); GuildChronicle.S().blizzardRoster = nil; local g = GuildChronicle.Guild(); local k = 0; for id, m in pairs(g.roster) do k = k + 1; if k % 12 == 0 then m.online = true end end; g.gains = {}; g.gainsSince = NOW - 40*86400; g.awaySince = NOW - 14*3600
 math.randomseed(4); local ids = {}; for id in pairs(g.roster) do ids[#ids+1] = id end; table.sort(ids)
 for i = 1, 60 do local id = ids[math.random(#ids)]; local m = g.roster[id]
   if (m.lvl or 0) > 8 and m.lvl < 60 then table.insert(g.gains, {t = NOW - math.random(30*86400), id = id, who = m.name, class = m.class, from = m.lvl-1, to = m.lvl}) end end
@@ -28,7 +29,7 @@ g.profs = {}; g.crafters = {}
 for i, id in ipairs(ids) do local a, b = GuildChronicle.PROFS[math.random(9)], GuildChronicle.PROFS[math.random(9)]
   if i % 7 ~= 0 then g.profs[id] = { game = { t = NOW, list = { { id = a.id, r = math.random(300) }, a ~= b and { id = b.id, r = math.random(300) } or nil } } } end
   if i % 9 == 0 then g.crafters[a.id] = { id = id, t = NOW, name = "x" }; if i % 2 == 0 then g.crafters[b.id] = { id = id, t = NOW, name = "x" } end end end
- GuildChronicle.UI.memberSort = "prof"
+ GuildChronicle.UI.memberSort = "seen"
 NewCommunitiesFrame(); GuildTabs.Attach(); CommunitiesFrame:Show(); GuildChronicle.UI.Open()''')
 G = lua.globals(); S = 2; W, H = 870, 440; OX, OY = 6, 8
 PATHS = ["C:/Windows/Fonts/segoeui.ttf", "C:/Windows/Fonts/segoeuib.ttf"]

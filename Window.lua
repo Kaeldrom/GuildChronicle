@@ -54,7 +54,8 @@ local roster = T.NewPage({
     backLabel = "Guild Chronicle roster", onBack = function() GC.S().blizzardRoster = nil end,
     onShow = function() GC.RequestRoster() end,
     build = function(p)
-        UI.rosterFoot = p.foot
+        p.foot:Hide()
+        UI.BuildStats(p.frame)
         UI.BuildMembers(p.pages.members)
         local b = button(p.frame, "Blizzard's roster", 120, function() UI.BlizzardRoster() end)
         b:SetPoint("BOTTOMLEFT", p.inset, "TOPLEFT", 4, 7)
@@ -66,6 +67,15 @@ local roster = T.NewPage({
     refresh = function() UI.RefreshMembers(GC.Guild()) end,
 })
 UI.roster = roster
+
+-- Blizzard's Preferred Play Styles tab is hardly ever needed, so it's hidden to make room: /gch playstyles on|off.
+-- Blizzard shows it again each time it lays out the tabs, which is just before T.Place runs.
+local place = T.Place
+function T.Place()
+    local tab = T.host.GuildPreferredPlaySettingsTab
+    if tab and not GC.S().playStyles then tab:Hide() end
+    place()
+end
 function UI.BlizzardRoster()
     GC.S().blizzardRoster = true
     T.Close()
@@ -368,9 +378,11 @@ function UI.RefreshActivity(g)
 end
 
 ---------------------------------------------------------------- members
--- sort key, heading, normal width, the row's text
-local COLS = { { "name", "Name", 126, "name" }, { "level", "Level", 46, "lvl" }, { "rank", "Rank", 84, "rank" },
-               { "prof", "Professions", 188, "prof" }, { "seen", "Last seen", 74, "seen" }, { false, "Note", 70, "note" } }
+-- sort key, heading, normal width, the row's text. The same order as Blizzard's roster, with Professions as the extra
+-- column at the end. Like theirs, Zone says when someone was last on if they're offline.
+local COLS = { { "level", "Level", 42, "lvl" }, { "class", "Class", 42, "cls" }, { "name", "Name", 122, "name" },
+               { "seen", "Zone", 96, "seen" }, { "rank", "Rank", 74, "rank" }, { false, "Note", 66, "note" },
+               { "prof", "Professions", 146, "prof" } }
 local COLS_W, MIN_COL = 588, 30
 
 -- The saved widths, or the normal ones if there are none that fit.
@@ -385,8 +397,8 @@ function UI.ColWidths()
     return w
 end
 
--- Column i becomes this wide and the ones after it move along, like a spreadsheet. The page can't grow, so Note takes
--- up the slack; once it's at its smallest, the columns before it give way.
+-- Column i becomes this wide and the ones after it move along, like a spreadsheet. The page can't grow, so the last
+-- one takes up the slack; once it's at its smallest, the columns before it give way.
 function UI.ResizeCol(start, i, want)
     local w, room = {}, 0
     for n, v in ipairs(start) do w[n] = v; if n > i then room = room + v - MIN_COL end end
@@ -405,7 +417,7 @@ function UI.IndentName(r)
     local m = r.member
     local by = m and (m.child and 22 or m.alts and 14) or 0
     r.name:ClearAllPoints()
-    r.name:SetPoint("LEFT", r, "LEFT", 8 + by, 0)
+    r.name:SetPoint("LEFT", r, "LEFT", (r.nameX or 0) + 8 + by, 0)
     r.name:SetWidth(math.max(10, (r.nameW or 116) - by))
     return by
 end
@@ -416,9 +428,11 @@ local function placeCells(r, w)
         r[c[4]]:ClearAllPoints()
         r[c[4]]:SetPoint("LEFT", r, "LEFT", x + 8, 0)
         r[c[4]]:SetWidth(w[i] - 10)
+        if c[4] == "name" then r.nameX, r.nameW = x, w[i] - 10 end
         x = x + w[i]
     end
-    r.nameW = w[1] - 10
+    r.fold:ClearAllPoints()
+    r.fold:SetPoint("LEFT", r, "LEFT", r.nameX + 5, 0)
     UI.IndentName(r)
 end
 
@@ -442,7 +456,7 @@ function UI.FitCol(i)
     local r, key, wide = UI.fitRow, COLS[i][4], UI.colHeads[i]:GetTextWidth() + 16
     for _, m in ipairs(UI.memberList.data) do
         UI.FillMember(r, m)
-        wide = math.max(wide, r[key]:GetUnboundedStringWidth() + 12 + (i == 1 and UI.IndentName(r) or 0))
+        wide = math.max(wide, r[key]:GetUnboundedStringWidth() + 12 + (key == "name" and UI.IndentName(r) or 0))
     end
     r.member = nil
     saveCols(UI.ResizeCol(UI.ColWidths(), i, math.ceil(wide)))
@@ -501,7 +515,15 @@ local function colEdge(p, i)
     return e
 end
 
-local function icon(p) return "|TInterface\\Icons\\" .. p.icon .. ":14:14:0:0:64:64:5:59:5:59|t" end
+local function icon(p, dim) return "|TInterface\\Icons\\" .. p.icon .. ":14:14:0:0:64:64:5:59:5:59" .. (dim and ":110:110:110" or "") .. "|t" end
+
+-- The class icon Blizzard's roster uses.
+local function classIcon(class)
+    local c = class and CLASS_ICON_TCOORDS and CLASS_ICON_TCOORDS[class]
+    if not c then return "" end
+    return string.format("|TInterface\\Glues\\CharacterCreate\\UI-CharacterCreate-Classes:16:16:0:0:256:256:%d:%d:%d:%d|t",
+        c[1] * 256, c[2] * 256, c[3] * 256, c[4] * 256)
+end
 
 local function memberFilters()
     local o = { { key = "all", label = "Everyone" }, { key = "chars", label = "Every character" }, { key = "away", label = "Away 14+ days" },
@@ -520,8 +542,10 @@ local function whyNoLevel(m)
     return "Level not known", "Levels come from the Armoury, or from guildmates who use Guild Chronicle."
 end
 
--- "[icon] 300  [icon] Guild Engineer 300", with the title in gold.
-function UI.ProfText(m)
+-- "[icon] 300  [icon] Guild Engineer 300", with the title in gold. All grey for someone offline.
+function UI.ProfText(m, dim)
+    local gold, grey, off = "|cffffd100", "|cff888888", "|r"
+    if dim then gold, grey, off = "", "", "" end
     local parts, seen = {}, {}
     local titled = {}
     for _, p in ipairs(m.titles or {}) do titled[p.id] = p end
@@ -530,16 +554,16 @@ function UI.ProfText(m)
     for _, e in ipairs(m.profs and m.profs.list or {}) do
         local p, t = GC.Prof(e.id), titled[e.id]
         seen[e.id] = true
-        parts[#parts + 1] = icon(p) .. (t and (" |cffffd100" .. t.title .. "|r") or "")
+        parts[#parts + 1] = icon(p, dim) .. (t and (" " .. gold .. t.title .. off) or "")
             .. ((e.r and not (t and short)) and (" " .. e.r) or "")
         missing = missing or not e.r
     end
     for _, p in ipairs(m.titles or {}) do
-        if not seen[p.id] then parts[#parts + 1] = icon(p) .. " |cffffd100" .. p.title .. "|r" end
+        if not seen[p.id] then parts[#parts + 1] = icon(p, dim) .. " " .. gold .. p.title .. off end
     end
-    if missing then parts[#parts + 1] = "|cff888888" .. whyNoLevel(m) .. "|r" end
+    if missing then parts[#parts + 1] = grey .. (whyNoLevel(m)) .. off end
     if #parts > 0 then return table.concat(parts, "  ") end
-    return m.profs and "|cff888888None|r" or "|cff888888None known|r"
+    return grey .. (m.profs and "None" or "None known") .. off
 end
 
 local function profTip(tt, m)
@@ -685,14 +709,14 @@ function UI.PlaceCard(r)
     local left, bottom, w, h = r:GetRect()
     if not left then return end
     local k = r:GetEffectiveScale() / UIParent:GetEffectiveScale()
-    local skip = r.member.alts and 22 or 0      -- leave the + free
     if b.row and b.row ~= r then b.row:UnlockHighlight() end
     b.row = r
     b:SetFrameStrata(r:GetFrameStrata())
     b:SetFrameLevel(r:GetFrameLevel() + 5)
     b:ClearAllPoints()
-    b:SetPoint("BOTTOMLEFT", UIParent, "BOTTOMLEFT", (left + skip) * k, bottom * k)
-    b:SetSize((w - skip) * k, h * k)
+    b:SetPoint("BOTTOMLEFT", UIParent, "BOTTOMLEFT", left * k, bottom * k)
+    b:SetSize(w * k, h * k)
+    r.fold:SetFrameLevel(b:GetFrameLevel() + 1)      -- the + stays clickable
     r:LockHighlight()
     b:Show()
 end
@@ -718,15 +742,13 @@ function UI.BuildMembers(p)
         local r = rowBase(box)
         for _, c in ipairs(COLS) do r[c[4]] = cell(r, 0, 10) end      -- UI.LayoutCols puts them in place
         r:RegisterForClicks("LeftButtonUp", "RightButtonUp")
-        r:SetScript("OnClick", function(self, key)      -- only gets here in combat, or beside the +
+        r:SetScript("OnClick", function(self, key)      -- only gets here in combat
             if not self.member then return end
             if key == "RightButton" then UI.MemberMenu(self, self.member)
             elseif InCombatLockdown() then GC.Print("The member card can't be opened in combat.") end
         end)
-        r.note:SetTextColor(0.7, 0.7, 0.7)
         r.fold = CreateFrame("Button", nil, r)
         r.fold:SetSize(14, 14)
-        r.fold:SetPoint("LEFT", r, "LEFT", 5, 0)
         r.fold:SetScript("OnClick", function()
             UI.open[r.member.id] = not UI.open[r.member.id] or nil
             UI.Refresh()
@@ -764,25 +786,24 @@ function UI.BuildMembers(p)
     end
     function UI.FillMember(r, m)
         r.member = m
-        r.name:SetText(m.name .. (m.alts and " |cff888888+" .. m.alts .. "|r" or ""))
-        r.name:SetTextColor(GC.ClassColor(m.class))
+        local on = m.last or m      -- for a person: whichever of their characters was on last
+        local dim = not on.online
+        r.name:SetText(m.name .. (m.alts and (dim and " +" .. m.alts or " |cff888888+" .. m.alts .. "|r") or ""))
         UI.IndentName(r)
         r.fold:SetShown(m.alts ~= nil)
         if m.alts then r.fold:SetNormalTexture("Interface\\Buttons\\UI-" .. (UI.open[m.id] and "Minus" or "Plus") .. "Button-Up") end
         r.lvl:SetText(tostring(m.lvl or ""))
+        r.cls:SetText(classIcon(m.class))
         r.rank:SetText(m.rank or "")
-        r.prof:SetText(UI.ProfText(m))
+        r.prof:SetText(UI.ProfText(m, dim))
         r.note:SetText(m.note or "")
-        local on = m.last or m      -- for a person: whichever of their characters was on last
-        if on.online then
-            r.seen:SetText(on.name == m.name and "|cff55ee55Online|r" or "|cff55ee55On " .. (on.name:match("^%S+") or on.name) .. "|r")
-        elseif on.seen then
-            local days = (GC.Now() - on.seen) / 86400
-            local col = days >= 30 and "ff5555" or days >= 14 and "ffaa33" or "cccccc"
-            r.seen:SetText("|cff" .. col .. GC.Ago(on.seen) .. "|r")
-        else
-            r.seen:SetText("|cff888888?|r")
-        end
+        if dim then r.seen:SetText(on.seen and GC.Ago(on.seen) or "Offline")
+        elseif on.name ~= m.name then r.seen:SetText("On " .. (on.name:match("^%S+") or on.name))
+        else r.seen:SetText(m.zone and m.zone ~= "" and m.zone or "Online") end
+        -- as in Blizzard's roster: class color and white when online, everything grey when not
+        local c = dim and 0.5 or 1
+        for _, col in ipairs(COLS) do if col[4] ~= "cls" then r[col[4]]:SetTextColor(c, c, c) end end
+        if not dim then r.name:SetTextColor(GC.ClassColor(m.class)) end
     end
     UI.memberList = T.List(p, PAGE_W, 15, build, UI.FillMember, "Nobody matches.")
     UI.memberList.box:SetPoint("TOPLEFT", p, "TOPLEFT", 0, -22)
@@ -856,6 +877,7 @@ function UI.MemberData(g)
             if ar ~= br then return ar > br end
         end
         if s == "rank" and (a.ri or 99) ~= (b.ri or 99) then return (a.ri or 99) < (b.ri or 99) end
+        if s == "class" and a.class ~= b.class then return GC.ClassName(a.class) < GC.ClassName(b.class) end
         if s == "level" and (a.lvl or 0) ~= (b.lvl or 0) then return (a.lvl or 0) > (b.lvl or 0) end
         if s == "seen" then
             local x, y = a.last or a, b.last or b
@@ -880,6 +902,53 @@ function UI.MemberData(g)
     return full
 end
 
+-- The bar along the bottom: a colored mark, a white number and what it counts, for each figure.
+function UI.BuildStats(f)
+    local bar = CreateFrame("Frame", nil, f)
+    UI.statsBar = bar
+    bar:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", 3, 1)
+    bar:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -3, 1)
+    bar:SetHeight(20)
+    solid(bar, "BACKGROUND", 0, 0, 0, 0.75):SetAllPoints()
+    local line = solid(bar, "BORDER", 0.45, 0.36, 0.18, 0.9)
+    line:SetHeight(1)
+    line:SetPoint("TOPLEFT", bar, "TOPLEFT", 0, 0)
+    line:SetPoint("TOPRIGHT", bar, "TOPRIGHT", 0, 0)
+    bar.parts = {}
+    for i, c in ipairs({ { 0.33, 0.93, 0.33 }, { 0.5, 0.5, 0.5 }, { 1, 0.55, 0.2 }, { 1, 0.82, 0 } }) do
+        local s = CreateFrame("Frame", nil, bar)
+        s.mark = solid(s, "ARTWORK", c[1], c[2], c[3])
+        s.mark:SetSize(7, 7)
+        s.mark:SetPoint("LEFT", s, "LEFT", 0, 0)
+        s.num = text(s, "GameFontHighlight")
+        s.num:SetPoint("LEFT", s.mark, "RIGHT", 5, 0)
+        s.label = text(s, "GameFontNormalSmall")
+        s.label:SetPoint("LEFT", s.num, "RIGHT", 4, 0)
+        bar.parts[i] = s
+    end
+    bar.note = text(bar, "GameFontHighlightSmall", "RIGHT")      -- what's filtered, or how fresh the Armoury is
+    bar.note:SetPoint("RIGHT", bar, "RIGHT", -8, 0)
+end
+
+-- figures = { { number, label }, ... }; none leaves just the note.
+function UI.SetStats(figures, note)
+    local x = 8
+    for i, s in ipairs(UI.statsBar.parts) do
+        local v = figures[i]
+        s:SetShown(v ~= nil)
+        if v then
+            s.num:SetText(tostring(v[1]))
+            s.label:SetText(v[2])
+            local w = 7 + 5 + s.num:GetUnboundedStringWidth() + 4 + s.label:GetUnboundedStringWidth()
+            s:SetSize(w, 20)
+            s:ClearAllPoints()
+            s:SetPoint("LEFT", UI.statsBar, "LEFT", x, 0)
+            x = x + w + 18
+        end
+    end
+    UI.statsBar.note:SetText(note or "")
+end
+
 function UI.RefreshMembers(g)
     for k, b in pairs(UI.sortButtons) do
         if k == UI.memberSort then b:LockHighlight() else b:UnlockHighlight() end
@@ -888,7 +957,7 @@ function UI.RefreshMembers(g)
     local data = UI.MemberData(g)
     UI.memberList:SetData(data)
     if not g or not g.roster then
-        UI.rosterFoot:SetText(g and "Waiting for the guild roster..." or "You are not in a guild.")
+        UI.SetStats({}, g and "Waiting for the guild roster..." or "You are not in a guild.")
         return
     end
     local total, online, away30 = 0, 0, 0
@@ -899,12 +968,11 @@ function UI.RefreshMembers(g)
         if m.online then online = online + 1
         elseif m.seen and GC.Now() - m.seen >= 30 * 86400 then away30 = away30 + 1 end
     end
-    local size = count < total and count .. " people, " .. total .. " characters" or total .. " members"
     local shown = UI.memberFilter ~= "all" or UI.search ~= ""
     local at = GC.ArmouryTime(g)
-    UI.rosterFoot:SetText(string.format("%s%s  -  %d online  -  %d away 30+ days%s",
-        shown and #data ~= total and ("Showing " .. #data .. " of ") or "", size, online, away30,
-        at and ("  -  Armoury checked " .. GC.Ago(at)) or ""))
+    UI.SetStats({ { online, "Online" }, { count - online, "Offline" }, { away30, "Away 30+ days" },
+                  { count, count < total and "Members (" .. total .. " characters)" or "Members" } },
+        shown and "Showing " .. #data or at and "Armoury checked " .. GC.Ago(at) or "")
 end
 
 ---------------------------------------------------------------- raid points

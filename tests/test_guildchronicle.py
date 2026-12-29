@@ -412,7 +412,8 @@ check("filter ranks", ev("(function() for _, e in ipairs("+UIX+"ActivityData(Gui
 ev(UIX+"filter = 'all'; "+UIX+"search = 'dee'")
 check("search", "Dee" in ev("GuildChronicle.Describe("+UIX+"ActivityData(GuildChronicle.Guild())[1])"))
 ev(UIX+"search = ''; "+UIX+"roster:Open()")
-check("members summary", "4 members" in ev(UIX+"rosterFoot:GetText()"))
+stats = lambda: [(s.num.text, s.label.text) for s in ev(UIX+"statsBar.parts").values()]
+check("members summary", stats()[-1] == ("4", "Members") and sum(int(n) for n, _ in stats()[:2]) == 4)
 ev("GuildChronicle.Guild().roster.G2.seen = NOW - 20*86400; "+UIX+"memberFilter = 'away'; "+UIX+"Refresh()")
 check("inactive filter", ev("#"+UIX+"memberList.data") == 1 and ev(UIX+"memberList.data[1].name") == "Bob")
 ev(UIX+"memberFilter = 'all'; "+UIX+"page:Open('loot')")
@@ -597,31 +598,34 @@ ev("GuildChronicleArmoury = KEEP; GuildChronicle.Guild().crafters = {}; drainx =
 
 # resizing columns
 widths = lambda: [int(v) for v in ev(UIX+"ColWidths()").values()]
-shown = lambda: [int(ev(UIX+"colHeads[%d].w" % i)) for i in range(1, 7)]
+shown = lambda: [int(ev(UIX+"colHeads[%d].w" % i)) for i in range(1, 8)]
 def drag(i, dx):      # in page units; the cursor is in screen pixels, here at half scale
     ev("CURSOR = 100; E = "+UIX+"colEdges[%d]; E.scripts.OnMouseDown(E, 'LeftButton')" % i)
     ev("CURSOR = 100 + %f; E.scripts.OnUpdate(E)" % (dx * 0.5)); ev("E.scripts.OnMouseUp(E)")
-START = [126, 46, 84, 188, 74, 70]
+START = [42, 42, 122, 96, 74, 66, 146]
+check("same order as Blizzard's roster", [ev(UIX+"colHeads[%d].text" % i) for i in range(1, 8)] == ["Level", "Class", "Name", "Zone", "Rank", "Note", "Professions"])
 check("normal widths", widths() == START == shown())
-drag(1, 20)
-check("widening pushes the others along", widths() == [146, 46, 84, 188, 74, 50] == shown())
-check("text moves with its column", ev(UIX+"memberList.rows[1].lvl.points[1][4]") == 154 and ev(UIX+"memberList.rows[1].name.w") == 136 and ev("#"+UIX+"memberList.rows[1].lvl.points") == 1)
-drag(1, -30)
-check("narrowing gives the room back", widths() == [116, 46, 84, 188, 74, 80])
+drag(3, 20)
+check("widening pushes the others along", widths() == [42, 42, 142, 96, 74, 66, 126] == shown())
+check("text moves with its column", ev(UIX+"memberList.rows[1].seen.points[1][4]") == 234 and ev(UIX+"memberList.rows[1].name.w") == 132 and ev("#"+UIX+"memberList.rows[1].seen.points") == 1)
+drag(3, -30)
+check("narrowing gives the room back", widths() == [42, 42, 112, 96, 74, 66, 156])
 drag(4, 9999)
-check("stops at the page edge", widths() == [116, 46, 84, 282, 30, 30])
-drag(1, -9999)
-check("never narrower than the minimum", widths()[0] == 30 and sum(widths()) == 588)
+check("stops at the page edge", widths() == [42, 42, 112, 302, 30, 30, 30])
+drag(3, -9999)
+check("never narrower than the minimum", widths()[2] == 30 and sum(widths()) == 588)
 ev("E = "+UIX+"colEdges[1]; E.scripts.OnClick(E, 'RightButton')")
 check("right-click resets", widths() == START == shown() and ev("GuildChronicle.S().cols == nil"))
 drag(2, 0.5)
 check("a plain click changes nothing", ev("GuildChronicle.S().cols == nil"))
-ev("E = "+UIX+"colEdges[1]; E.scripts.OnDoubleClick(E, 'LeftButton')")
-check("double-click fits the longest name", widths()[0] == len("Annie Oak") * 6 + 12 and sum(widths()) == 588)
+ev("E = "+UIX+"colEdges[3]; E.scripts.OnDoubleClick(E, 'LeftButton')")
+check("double-click fits the longest name", widths()[2] == len("Annie Oak") * 6 + 12 and sum(widths()) == 588)
 ev("E.scripts.OnMouseDown(E, 'LeftButton'); CURSOR = CURSOR + 20; E.scripts.OnUpdate(E); function IsMouseButtonDown() return false end; E.scripts.OnUpdate(E); IsMouseButtonDown = nil")
-check("letting go off the edge still ends the drag", ev("E.start == nil and E.scripts.OnUpdate == nil") and widths()[0] == 106)
+check("letting go off the edge still ends the drag", ev("E.start == nil and E.scripts.OnUpdate == nil") and widths()[2] == 106)
 ev("GuildChronicle.S().cols = { 5, 'x' }")
 check("broken saved widths ignored", widths() == START)
+ev("GuildChronicle.S().cols = { 126, 46, 84, 188, 74, 70 }")
+check("widths from the old column order ignored", widths() == START)
 ev("GuildChronicle.S().cols = nil; "+UIX+"LayoutCols()")
 
 # the Armoury helper, against a pretend API
@@ -662,6 +666,15 @@ check("attaches once", ev("#CommunitiesFrame.kids") == n)
 ev("IN_GUILD = false; PRINTED = {}; "+UIX+"Open()")
 check("no guild message", "not in a guild" in ev("PRINTED[1]"))
 
+# ---------- Blizzard's Preferred Play Styles tab
+ev("IN_GUILD = true; CF = CommunitiesFrame; CF.isGuild = true; OLDTABS = CF.UpdateCommunitiesTabs; PT = CF.GuildPreferredPlaySettingsTab")
+ev("PLACE = function() CF:UpdateCommunitiesTabs(); PT.shown = true; GuildTabs.Place() end; PLACE()")
+under = lambda k: ev("rawequal("+UIX+"page.sideTab.points[1][2], CF.%s)" % k)
+check("play styles tab hidden, ours moves up", not ev("PT:IsShown()") and under("GuildInfoTab"))
+ev("SlashCmdList.GUILDCHRONICLE('playstyles on'); PLACE()")
+check("and back on request", ev("PT:IsShown()") and under("GuildPreferredPlaySettingsTab"))
+ev("SlashCmdList.GUILDCHRONICLE('playstyles off'); PLACE()"); check("and off again", not ev("PT:IsShown()"))
+
 # ---------- mains and alts, from the guild notes
 eq = lambda name, a, b: check(name + ("" if a == b else ": %r" % (a,)), a == b)
 def people(*rows):      # name, note, rank, rank index, level, days since seen (0 = online)
@@ -687,7 +700,13 @@ ev(UIX+"open = { SYLAS = true }"); x = rows(); i = x.index("Sylas Rotmaw")
 check("opens to show the alts, highest level first", x[i+1:i+4] == ["Varzul Storm", "Raku Horn", "Zul Tusk"])
 ev("for _, m in ipairs("+UIX+"MemberData(LINKG)) do if m.id == 'SYLAS' then ROWM = m end end; "+UIX+"FillMember("+UIX+"fitRow, ROWM)")
 check("row says which one is on", "On Varzul" in ev(UIX+"fitRow.seen:GetText()") and "+3" in ev(UIX+"fitRow.name:GetText()") and ev(UIX+"fitRow.fold:IsShown()"))
-ev(UIX+"fitRow.fold:Click()"); check("the + closes it again", ev(UIX+"open.SYLAS") is None)
+cell = lambda k: ev("table.concat("+UIX+"fitRow.%s.color, ',')" % k)
+check("someone on an alt counts as online", cell("lvl") == "1,1,1,1")
+ev("ROWM = setmetatable({ last = { name = 'Sylas Rotmaw', online = false, seen = NOW - 40*86400 }, titles = { GuildChronicle.PROFS[1] } }, { __index = ROWM }); "+UIX+"FillMember("+UIX+"fitRow, ROWM)")
+check("offline is grey all the way across", all(cell(k) == "0.5,0.5,0.5,1" and "|c" not in ev(UIX+"fitRow.%s.text" % k) for k in ("lvl", "name", "seen", "rank", "note", "prof")))
+ev("ROWM = { id = 'Z', name = 'Zed', online = true, zone = 'Durotar', class = 'MAGE' }; "+UIX+"FillMember("+UIX+"fitRow, ROWM)")
+check("online shows the zone", ev(UIX+"fitRow.seen.text") == "Durotar" and cell("seen") == "1,1,1,1")
+ev(UIX+"fitRow.member = { id = 'SYLAS' }"); ev(UIX+"fitRow.fold:Click()"); check("the + closes it again", ev(UIX+"open.SYLAS") is None)
 ev(UIX+"memberFilter = 'away'"); 
 people(("Ann Away", "", *I, 9, 40), ("Bea Busy", "Ann's alt", *I, 9, 0), ("Cat Gone", "", *I, 9, 40), ("Dee Gone", "Cat's alt", *I, 9, 20))
 eq("away means the whole person", rows(), ["Cat Gone"])

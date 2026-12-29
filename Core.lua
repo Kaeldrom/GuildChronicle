@@ -1,7 +1,7 @@
 -- Guild Chronicle: guild history, member activity and a raid points (SP) ledger.
 local GC = {}
 GuildChronicle = GC
-GC.version = "2.3.0-beta2"
+GC.version = "2.3.0"
 
 GC.DEFAULTS = {
     chatMains = true,        -- show the main's name after an alt's in chat
@@ -411,7 +411,7 @@ function GC.ScanRoster()
         for id, m in pairs(cur) do
             local p = prev[id]
             if p then
-                p.online = m.online
+                p.online, p.zone = m.online, m.zone
                 if m.seen and (not p.seen or m.seen > p.seen) then p.seen = m.seen end
             end
         end
@@ -844,10 +844,13 @@ SlashCmdList.GUILDCHRONICLE = function(msg)
         S.announceCharges = (rest == "on"); GC.Print("Announcing charged loot to the raid: " .. rest .. ".")
     elseif cmd == "names" and (rest == "on" or rest == "off") then
         S.chatMains = (rest == "on"); GC.Print("Main's name after alts in chat: " .. rest .. ".")
+    elseif cmd == "playstyles" and (rest == "on" or rest == "off") then
+        S.playStyles = (rest == "on") or nil; GC.Print("Preferred Play Styles tab in the guild window: " .. rest .. ".")
+        if CommunitiesFrame and CommunitiesFrame:IsShown() then GC.Print("Reopen the guild window to see the change.") end
     elseif cmd == "scan" then
         GC.RequestRoster(); GC.RequestEventLog(); GC.Print("Checking the roster and guild log...")
     else
         GC.Print("/gch - open | /gch roster | /gch label <name> | /gch quality <0-5> | /gch levels all|milestones | "
-            .. "/gch summary on|off | /gch charges on|off | /gch names on|off | /gch scan")
+            .. "/gch summary on|off | /gch charges on|off | /gch names on|off | /gch playstyles on|off | /gch scan")
     end
 end

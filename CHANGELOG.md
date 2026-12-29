@@ -1,10 +1,16 @@
-## 2.3.0 - trial, not released
+## 2.3.0 - 2026-12-29
 
 - **Mains and alts**: the Roster shows one row per person. Click the **+** to see their alts. Last seen covers all of their characters, so nobody looks away while they're on an alt.
-- It goes by the guild notes: "Sylas' Alt", "alt of Sylas", "main: Sylas", or just "Sylas" on a rank with "alt" in its name. Change the note and the link follows.
-- Alts have their main's name behind theirs in chat: `[Arlen Shadowsmith (Kreptor)]`. `/gch names off` turns it off.
+- It goes by the guild notes: "Bigmain's Alt", "alt of Bigmain", "main: Bigmain", or just "Bigmain" on a rank with "alt" in its name. Change the note and the link follows.
+- Alts have their main's name behind theirs in chat: `[Small Alt (Bigmain)]`. `/gch names off` turns it off.
 - **Left click** a member for Blizzard's member card, where you can change notes and rank. **Right click** for whisper, invite and **Guild professions**.
+- The Roster has **the same columns as Blizzard's**: Level, Class, Name, Zone, Rank, Note, then Professions. Zone shows when someone was last on if they're offline.
+- **Offline members are greyed out**, as in Blizzard's list.
+- A clear **stats bar** along the bottom: online, offline, away 30+ days and members.
+- Blizzard's **Preferred Play Styles** tab is hidden from the side of the guild window to save space. `/gch playstyles on` brings it back.
 - The filter menu has **Every character** for the full list. "Away 14+ days" now means none of a person's characters has been on.
+
+Updating from 2.1.0 or older? Close the game completely first.
 
 ## 2.2.0 - 2026-12-28
 

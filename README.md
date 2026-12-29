@@ -4,7 +4,7 @@ A World of Warcraft: Forever addon that keeps a history of your guild. It adds o
 
 - **Dashboard**: members, joins, departures, levels gained, active members and average level, with charts by day, level and class. Pick a period: since you were last on, 24 hours, 7 days or 30 days. **Who levelled up** lists everyone who gained levels, with a one-click gz in guild chat for one person or everyone.
 - **Activity**: a searchable log of joins, leaves, kicks, promotions, demotions, level-ups, note changes and message-of-the-day changes.
-- **Roster**: everyone in the guild, when they were last seen and their professions, with filters for each profession and for people away 14 days or more. Drag the column edges to resize them. Officers can click someone to make them the **Guild Engineer**, **Guild Alchemist** and so on. The **Blizzard's roster** button brings back the original for promoting, removing and editing notes.
+- **Roster**: everyone in the guild, in the same columns as Blizzard's list plus their professions, one row per person with their alts folded underneath. Offline members are greyed out and show when they were last on. There are filters for each profession and for people away 14 days or more. Drag the column edges to resize them. Left click someone for Blizzard's member card, right click to whisper or invite. Officers can also right click to make them the **Guild Engineer**, **Guild Alchemist** and so on. The **Blizzard's roster** button brings back the original for promoting, removing and editing notes.
 - **Raid SP**: a simple points ledger for raid loot. Award the raid, charge a drop to a player, apply decay, undo mistakes, announce standings and export as text.
 
 ## Good to know
@@ -34,9 +34,9 @@ It walks you through getting a free API key from Blizzard, then fetches your gui
 
 ## Mains and alts
 
-In chat, an alt's name is followed by their main's: `[Arlen Shadowsmith (Kreptor)]`. `/gch names off` turns that off.
+In chat, an alt's name is followed by their main's: `[Small Alt (Bigmain)]`. `/gch names off` turns that off.
 
-The Roster groups each person's characters under their main, going by the public guild notes. These all work: `Sylas' Alt`, `alt of Sylas`, `main: Sylas`, or just `Sylas` if the rank has "alt" in its name. If two members share a first name, write the full name. The main's own note shouldn't name another character as its main.
+The Roster groups each person's characters under their main, going by the public guild notes. These all work: `Bigmain's Alt`, `alt of Bigmain`, `main: Bigmain`, or just `Bigmain` if the rank has "alt" in its name. If two members share a first name, write the full name. The main's own note shouldn't name another character as its main.
 
 ## Guild crafters
 
@@ -58,6 +58,8 @@ Only officers can choose them: the Guild Master, ranks with "officer" in the nam
 | `/gch levels all` or `milestones` | Which level-ups go in the activity log |
 | `/gch summary on` or `off` | The summary when you log in |
 | `/gch charges on` or `off` | Tell the raid when a drop is charged |
+| `/gch names on` or `off` | The main's name after alts in chat |
+| `/gch playstyles on` or `off` | Show or hide Blizzard's Preferred Play Styles tab (hidden by default) |
 | `/gch scan` | Check the roster and guild log now |
 
 Works well alongside [Guild Recruiter](https://github.com/Kaeldrom/GuildRecruiter), which adds its own tab next to this one.
