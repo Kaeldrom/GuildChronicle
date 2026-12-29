@@ -9,6 +9,7 @@ end
 local UI = {}
 GC.UI = UI
 
+UI.open = {}      -- people whose alts are showing
 local PAGE_W = T.PAGE_W
 local BLUE, ORANGE = T.BLUE, T.ORANGE
 
@@ -399,6 +400,16 @@ function UI.ResizeCol(start, i, want)
     return w
 end
 
+-- People with alts get a + in front of their name, and the alts sit further in.
+function UI.IndentName(r)
+    local m = r.member
+    local by = m and (m.child and 22 or m.alts and 14) or 0
+    r.name:ClearAllPoints()
+    r.name:SetPoint("LEFT", r, "LEFT", 8 + by, 0)
+    r.name:SetWidth(math.max(10, (r.nameW or 116) - by))
+    return by
+end
+
 local function placeCells(r, w)
     local x = 0
     for i, c in ipairs(COLS) do
@@ -407,6 +418,8 @@ local function placeCells(r, w)
         r[c[4]]:SetWidth(w[i] - 10)
         x = x + w[i]
     end
+    r.nameW = w[1] - 10
+    UI.IndentName(r)
 end
 
 function UI.LayoutCols(w)
@@ -429,7 +442,7 @@ function UI.FitCol(i)
     local r, key, wide = UI.fitRow, COLS[i][4], UI.colHeads[i]:GetTextWidth() + 16
     for _, m in ipairs(UI.memberList.data) do
         UI.FillMember(r, m)
-        wide = math.max(wide, r[key]:GetUnboundedStringWidth() + 12)
+        wide = math.max(wide, r[key]:GetUnboundedStringWidth() + 12 + (i == 1 and UI.IndentName(r) or 0))
     end
     r.member = nil
     saveCols(UI.ResizeCol(UI.ColWidths(), i, math.ceil(wide)))
@@ -491,7 +504,7 @@ end
 local function icon(p) return "|TInterface\\Icons\\" .. p.icon .. ":14:14:0:0:64:64:5:59:5:59|t" end
 
 local function memberFilters()
-    local o = { { key = "all", label = "Everyone" }, { key = "away", label = "Away 14+ days" },
+    local o = { { key = "all", label = "Everyone" }, { key = "chars", label = "Every character" }, { key = "away", label = "Away 14+ days" },
                 { key = "crafters", label = "Guild crafters" } }
     for _, p in ipairs(GC.PROFS) do o[#o + 1] = { key = p.id, label = p.name } end
     return o
@@ -620,6 +633,14 @@ function UI.BuildMembers(p)
         r:RegisterForClicks("LeftButtonUp", "RightButtonUp")
         r:SetScript("OnClick", function(self) if self.member then UI.MemberMenu(self, self.member) end end)
         r.note:SetTextColor(0.7, 0.7, 0.7)
+        r.fold = CreateFrame("Button", nil, r)
+        r.fold:SetSize(14, 14)
+        r.fold:SetPoint("LEFT", r, "LEFT", 5, 0)
+        r.fold:SetScript("OnClick", function()
+            UI.open[r.member.id] = not UI.open[r.member.id] or nil
+            UI.Refresh()
+        end)
+        r.fold:Hide()
         tooltip(r, function(self, tt)
             local m = self.member
             if not m then return end
@@ -627,6 +648,18 @@ function UI.BuildMembers(p)
             tt:AddLine("Level " .. tostring(m.lvl or "?") .. " " .. GC.ClassName(m.class) .. ", " .. tostring(m.rank or ""), 1, 1, 1)
             if m.online then tt:AddLine("Online now" .. (m.zone and (" - " .. m.zone) or ""), 0.3, 1, 0.3)
             elseif m.seen then tt:AddLine("Last seen " .. GC.Ago(m.seen), 0.8, 0.8, 0.8) end
+            local g = GC.Guild()
+            local main = GC.MainOf(g, m.id)
+            if main ~= m.id then tt:AddLine("Alt of " .. g.roster[main].name, 0.4, 0.8, 1)
+            else
+                for i, a in ipairs(GC.People(g)[main]) do
+                    local x = g.roster[a]
+                    if i > 1 then
+                        tt:AddLine("Alt: " .. x.name .. " (" .. (x.lvl or "?") .. " " .. GC.ClassName(x.class) .. ")"
+                            .. (x.online and ", online" or ""), 0.4, 0.8, 1)
+                    end
+                end
+            end
             profTip(tt, m)
             local joined = m.joined or m.first
             tt:AddLine(joined and ("Joined " .. GC.Stamp(joined)) or "Joined before tracking started", 0.7, 0.7, 0.7)
@@ -638,18 +671,22 @@ function UI.BuildMembers(p)
     end
     function UI.FillMember(r, m)
         r.member = m
-        r.name:SetText(m.name)
+        r.name:SetText(m.name .. (m.alts and " |cff888888+" .. m.alts .. "|r" or ""))
         r.name:SetTextColor(GC.ClassColor(m.class))
+        UI.IndentName(r)
+        r.fold:SetShown(m.alts ~= nil)
+        if m.alts then r.fold:SetNormalTexture("Interface\\Buttons\\UI-" .. (UI.open[m.id] and "Minus" or "Plus") .. "Button-Up") end
         r.lvl:SetText(tostring(m.lvl or ""))
         r.rank:SetText(m.rank or "")
         r.prof:SetText(UI.ProfText(m))
         r.note:SetText(m.note or "")
-        if m.online then
-            r.seen:SetText("|cff55ee55Online|r")
-        elseif m.seen then
-            local days = (GC.Now() - m.seen) / 86400
+        local on = m.last or m      -- for a person: whichever of their characters was on last
+        if on.online then
+            r.seen:SetText(on.name == m.name and "|cff55ee55Online|r" or "|cff55ee55On " .. (on.name:match("^%S+") or on.name) .. "|r")
+        elseif on.seen then
+            local days = (GC.Now() - on.seen) / 86400
             local col = days >= 30 and "ff5555" or days >= 14 and "ffaa33" or "cccccc"
-            r.seen:SetText("|cff" .. col .. GC.Ago(m.seen) .. "|r")
+            r.seen:SetText("|cff" .. col .. GC.Ago(on.seen) .. "|r")
         else
             r.seen:SetText("|cff888888?|r")
         end
@@ -663,7 +700,7 @@ end
 
 -- The roster rows are saved with the guild, so these are copies with the extras added.
 function UI.MemberData(g)
-    local out = {}
+    local out, byId = {}, {}
     if not g or not g.roster then return out end
     local t, want = GC.Now(), UI.memberFilter
     local titles = {}
@@ -671,8 +708,10 @@ function UI.MemberData(g)
         local id = GC.Crafter(g, p.id)
         if id then titles[id] = titles[id] or {}; table.insert(titles[id], p) end
     end
+    local people = GC.People(g)
+    local grouped = want == "all" and UI.search == ""
     for id, row in pairs(g.roster) do
-        local m = setmetatable({ id = id, titles = titles[id], profs = GC.ProfsOf(g, id, row.name) }, { __index = row })
+        local m = setmetatable({ id = id, main = GC.MainOf(g, id), titles = titles[id], profs = GC.ProfsOf(g, id, row.name) }, { __index = row })
         local words, skill = {}, nil
         for _, list in ipairs({ m.profs and m.profs.list or {}, m.profs and m.profs.sec or {} }) do
             for _, e in ipairs(list) do
@@ -686,15 +725,25 @@ function UI.MemberData(g)
         end
         m.skill = skill
         local show
-        if want == "all" then show = true
-        elseif want == "away" then show = (not m.online) and m.seen and (t - m.seen) >= 14 * 86400
+        if want == "all" or want == "chars" then show = true
+        elseif want == "away" then      -- a person is only away when none of their characters has been on
+            if m.main == id then
+                m.last = GC.LastOn(g, people[id])
+                show = not m.last.online and m.last.seen and (t - m.last.seen) >= 14 * 86400
+            end
         elseif want == "crafters" then show = m.titles ~= nil
         else show = skill ~= nil end
         local hay = ((m.name or "") .. " " .. (m.rank or "") .. " " .. (m.note or "") .. " " .. GC.ClassName(m.class)
-            .. " " .. table.concat(words, " ")):lower()
+            .. " " .. (m.main ~= id and g.roster[m.main].name or "") .. " " .. table.concat(words, " ")):lower()
         if show and (UI.search == "" or hay:find(UI.search, 1, true)) then
             m.joined = GC.JoinedAt(g, m.name)
-            out[#out + 1] = m
+            if grouped then byId[id] = m end
+            if not grouped then
+                out[#out + 1] = m
+            elseif m.main == id then
+                if #people[id] > 1 then m.alts = #people[id] - 1; m.last = GC.LastOn(g, people[id]) end
+                out[#out + 1] = m
+            end
         end
     end
     local function first(m)
@@ -715,13 +764,26 @@ function UI.MemberData(g)
         if s == "rank" and (a.ri or 99) ~= (b.ri or 99) then return (a.ri or 99) < (b.ri or 99) end
         if s == "level" and (a.lvl or 0) ~= (b.lvl or 0) then return (a.lvl or 0) > (b.lvl or 0) end
         if s == "seen" then
-            local as = a.online and math.huge or (a.seen or 0)
-            local bs = b.online and math.huge or (b.seen or 0)
+            local x, y = a.last or a, b.last or b
+            local as = x.online and math.huge or (x.seen or 0)
+            local bs = y.online and math.huge or (y.seen or 0)
             if as ~= bs then return as > bs end
         end
         return (a.name or "") < (b.name or "")
     end)
-    return out
+    if not grouped or not next(UI.open) then return out end
+    local full = {}
+    for _, m in ipairs(out) do
+        full[#full + 1] = m
+        if m.alts and UI.open[m.id] then
+            for i = 2, #people[m.id] do
+                local a = byId[people[m.id][i]]
+                a.child = true
+                full[#full + 1] = a
+            end
+        end
+    end
+    return full
 end
 
 function UI.RefreshMembers(g)
@@ -736,14 +798,18 @@ function UI.RefreshMembers(g)
         return
     end
     local total, online, away30 = 0, 0, 0
-    for _, m in pairs(g.roster) do
-        total = total + 1
-        if m.online then online = online + 1 end
-        if not m.online and m.seen and GC.Now() - m.seen >= 30 * 86400 then away30 = away30 + 1 end
+    for _ in pairs(g.roster) do total = total + 1 end
+    local people, count = GC.People(g)
+    for _, ids in pairs(people) do
+        local m = GC.LastOn(g, ids)
+        if m.online then online = online + 1
+        elseif m.seen and GC.Now() - m.seen >= 30 * 86400 then away30 = away30 + 1 end
     end
+    local size = count < total and count .. " people, " .. total .. " characters" or total .. " members"
+    local shown = UI.memberFilter ~= "all" or UI.search ~= ""
     local at = GC.ArmouryTime(g)
-    UI.rosterFoot:SetText(string.format("%s%d members  -  %d online  -  %d away 30+ days%s",
-        #data ~= total and ("Showing " .. #data .. " of ") or "", total, online, away30,
+    UI.rosterFoot:SetText(string.format("%s%s  -  %d online  -  %d away 30+ days%s",
+        shown and #data ~= total and ("Showing " .. #data .. " of ") or "", size, online, away30,
         at and ("  -  Armoury checked " .. GC.Ago(at)) or ""))
 end
 

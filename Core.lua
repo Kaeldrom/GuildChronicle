@@ -1,7 +1,7 @@
 -- Guild Chronicle: guild history, member activity and a raid points (SP) ledger.
 local GC = {}
 GuildChronicle = GC
-GC.version = "2.2.0"
+GC.version = "2.3.0-beta1"
 
 GC.DEFAULTS = {
     levels = "milestones",   -- "milestones" (every 10 + max level) or "all"
@@ -417,6 +417,7 @@ function GC.ScanRoster()
         return
     end
     if prevCount > 0 then GC.Diff(g, prev, cur, g.lastScan or t, t) end
+    if GC.ForgetLinks then GC.ForgetLinks() end
     if GC.OnScan then GC.OnScan(g, prevCount > 0 and prev or nil, cur, t) end
     for id, m in pairs(cur) do
         local p = prev and prev[id]

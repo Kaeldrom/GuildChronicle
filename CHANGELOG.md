@@ -1,3 +1,9 @@
+## 2.3.0 - trial, not released
+
+- **Mains and alts**: the Roster shows one row per person. Click the **+** to see their alts. Last seen covers all of their characters, so nobody looks away while they're on an alt.
+- It goes by the guild notes: "Sylas' Alt", "alt of Sylas", "main: Sylas", or just "Sylas" on a rank with "alt" in its name. Change the note and the link follows.
+- The filter menu has **Every character** for the full list. "Away 14+ days" now means none of a person's characters has been on.
+
 ## 2.2.0 - 2026-12-28
 
 - **Members is now the guild window's own Roster tab.** Click **Roster** and you get Guild Chronicle's list in place of Blizzard's, with everything Members had. The **Blizzard's roster** button brings theirs back for promoting, removing and editing notes. `/gch roster` opens it too.

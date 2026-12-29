@@ -628,5 +628,38 @@ check("attaches once", ev("#CommunitiesFrame.kids") == n)
 ev("IN_GUILD = false; PRINTED = {}; "+UIX+"Open()")
 check("no guild message", "not in a guild" in ev("PRINTED[1]"))
 
+# ---------- mains and alts, from the guild notes
+eq = lambda name, a, b: check(name + ("" if a == b else ": %r" % (a,)), a == b)
+def people(*rows):      # name, note, rank, rank index, level, days since seen (0 = online)
+    ev("LINKG = { roster = { %s } }; GuildChronicle.ForgetLinks()" % ",".join(
+        "['%s']={name='%s',note=[[%s]],rank='%s',ri=%d,lvl=%d,class='MAGE',online=%s,seen=NOW-%d*86400}" % (r[0].split()[0].upper(), r[0], r[1], r[2], r[3], r[4], "true" if r[5] == 0 else "false", r[5]) for r in rows))
+main = lambda k: ev("LINKG.roster[GuildChronicle.MainOf(LINKG, '%s')].name" % k)
+O, OA, I = ("Officer", 1), ("Officer Alt", 2), ("Initiate", 6)
+people(("Sylas Rotmaw", "2nd guild member to hit 60.", *O, 60, 1), ("Varzul Storm", "Sylas' Alt.", *OA, 30, 0), ("Raku Horn", "alt of Sylas", *I, 25, 5), ("Zul Tusk", "main: Sylas Rotmaw", *OA, 14, 3),
+       ("Radik Lord", "", *O, 36, 0), ("Gromir Cryp", "Radik’s alt", *OA, 34, 7), ("Aldric Light", "Groms alt", *OA, 20, 9),
+       ("Kreptor Kush", "Arlen alt", *O, 60, 2), ("Arlen Smith", "Kreptor's Alt.", *OA, 40, 1), ("Skar Mast", "Arlen's alt.", "Veteran", 3, 30, 4),
+       ("Not Mymane", "Sazriel", *OA, 20, 1), ("Sazriel Hex", "Warchief's Consort.", *O, 60, 1), ("Hanthoril Grim", "", *O, 60, 1), ("Hanthoril Bark", "", *O, 50, 1),
+       ("Bob Twin", "Hanthoril's alt", *I, 9, 1), ("Al Gone", "Nobody's alt", *I, 9, 1), ("Walt Halt", "Altogether nice", *I, 9, 1), ("Plain Name", "Sazriel", *I, 9, 1))
+check("notes written different ways", [main(k) for k in ("VARZUL", "RAKU", "ZUL", "NOT")] == ["Sylas Rotmaw"] * 3 + ["Sazriel Hex"])
+eq("curly apostrophe", main("GROMIR"), "Radik Lord"); eq("short name, and an alt of an alt", main("ALDRIC"), "Radik Lord")
+check("two notes pointing at each other", [main(k) for k in ("KREPTOR", "ARLEN", "SKAR")] == ["Kreptor Kush"] * 3)
+check("unclear or unrelated notes link nobody", [main(k) for k in ("BOB", "AL", "WALT", "PLAIN", "SYLAS")] == ["Bob Twin", "Al Gone", "Walt Halt", "Plain Name", "Sylas Rotmaw"])
+eq("people counted", ev("select(2, GuildChronicle.People(LINKG))"), 11)
+check("last on is any of their characters", ev("GuildChronicle.LastOn(LINKG, GuildChronicle.People(LINKG).SYLAS).name") == "Varzul Storm")
+ev(UIX+"memberFilter = 'all'; "+UIX+"search = ''; "+UIX+"memberSort = 'name'; "+UIX+"open = {}")
+rows = lambda: [m.name for m in ev(UIX+"MemberData(LINKG)").values()]
+check("one row per person", len(rows()) == 11 and "Varzul Storm" not in rows() and "Sylas Rotmaw" in rows())
+ev(UIX+"open = { SYLAS = true }"); x = rows(); i = x.index("Sylas Rotmaw")
+check("opens to show the alts, highest level first", x[i+1:i+4] == ["Varzul Storm", "Raku Horn", "Zul Tusk"])
+ev("for _, m in ipairs("+UIX+"MemberData(LINKG)) do if m.id == 'SYLAS' then ROWM = m end end; "+UIX+"FillMember("+UIX+"fitRow, ROWM)")
+check("row says which one is on", "On Varzul" in ev(UIX+"fitRow.seen:GetText()") and "+3" in ev(UIX+"fitRow.name:GetText()") and ev(UIX+"fitRow.fold:IsShown()"))
+ev(UIX+"fitRow.fold:Click()"); check("the + closes it again", ev(UIX+"open.SYLAS") is None)
+ev(UIX+"memberFilter = 'away'"); 
+people(("Ann Away", "", *I, 9, 40), ("Bea Busy", "Ann's alt", *I, 9, 0), ("Cat Gone", "", *I, 9, 40), ("Dee Gone", "Cat's alt", *I, 9, 20))
+eq("away means the whole person", rows(), ["Cat Gone"])
+ev(UIX+"memberFilter = 'chars'"); eq("every character on request", len(rows()), 4)
+ev(UIX+"memberFilter = 'all'; "+UIX+"search = 'ann away'"); eq("searching a main finds the alts too", rows(), ["Ann Away", "Bea Busy"])
+ev(UIX+"search = ''; "+UIX+"memberSort = 'seen'; GuildChronicle.ForgetLinks()")
+
 print("\n%d passed, %d failed" % (passed, failed))
 sys.exit(1 if failed else 0)

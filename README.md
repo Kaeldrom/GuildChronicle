@@ -32,6 +32,10 @@ Addons can't reach the internet, so the Armoury arrives in one of two ways:
 
 It walks you through getting a free API key from Blizzard, then fetches your guild twice a day (08:00 and 18:00). The key stays on your computer. New data shows after a login or `/reload`, and the very first time after restarting the game. Characters are listed from level 10, once they have logged out. `python tools/armoury.py stop` turns it off.
 
+## Mains and alts
+
+The Roster groups each person's characters under their main, going by the public guild notes. These all work: `Sylas' Alt`, `alt of Sylas`, `main: Sylas`, or just `Sylas` if the rank has "alt" in its name. If two members share a first name, write the full name. The main's own note shouldn't name another character as its main.
+
 ## Guild crafters
 
 Only officers can choose them: the Guild Master, ranks with "officer" in the name, and ranks that can use officer chat. Choices reach guildmates who have the addon when an officer who has it is online, or through Connect.

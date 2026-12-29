@@ -199,3 +199,100 @@ function GC.Gratz(list)
     if GC.UI and GC.UI.Refresh then GC.UI.Refresh() end
     return #todo
 end
+
+---------------------------------------------------------------- mains and alts
+-- The guild notes say who belongs to whom: "Sylas' Alt", "alt of Sylas", "main: Sylas", or just "Sylas" on an alt rank.
+-- Everyone sees the same notes, so there is nothing to share or set up. Change the note and the link follows.
+local function altRank(m) return (m.rank or ""):lower():find("%f[%a]alt%f[%A]") ~= nil end
+
+-- The member a note means: by full name, then first name, then the start of a first name ("Grom"). Only if it's clear.
+local function whoIs(roster, word, me)
+    word = word:gsub("^[%s%p]+", ""):gsub("[%s%p]+$", "")
+    for _, w in ipairs({ word, (word:gsub("'s$", "")), (word:gsub("s$", "")) }) do
+        for pass = 1, 3 do
+            local hit, many
+            for id, m in pairs(roster) do
+                local full = GC.Key(m.name)
+                local first = full:match("^%S+") or full
+                if id ~= me and #w > 1 and ((pass == 1 and full == w) or (pass == 2 and first == w)
+                    or (pass == 3 and #w >= 4 and first:sub(1, #w) == w)) then
+                    many, hit = hit ~= nil, id
+                end
+            end
+            if hit then return not many and hit or nil end
+        end
+    end
+end
+
+local function fromNote(roster, id, m)
+    local note = (m.note or ""):lower():gsub("\226\128\153", "'")
+    if note == "" then return nil end
+    local after = note:match("%f[%a]alt of%s+(.+)") or note:match("%f[%a]main%s*[:=]%s*(.+)")
+    if after then return whoIs(roster, after, id) or whoIs(roster, after:match("^%S+"), id) end
+    local before = note:match("^(.-)%s*%f[%a]alts?%f[%A]")
+    if before and before ~= "" then
+        return whoIs(roster, before, id) or whoIs(roster, before:match("(%S+)%s*$") or "", id)
+    end
+    if altRank(m) then return whoIs(roster, note, id) end
+end
+
+-- Two notes pointing at each other: the one without an alt rank is the main, then the higher rank, then the level.
+local function better(x, y, a, b)
+    if altRank(x) ~= altRank(y) then return altRank(y) end
+    if (x.ri or 99) ~= (y.ri or 99) then return (x.ri or 99) < (y.ri or 99) end
+    if (x.lvl or 0) ~= (y.lvl or 0) then return (x.lvl or 0) > (y.lvl or 0) end
+    return a < b
+end
+
+local linked, linkedFor
+local function links(roster)
+    if linkedFor == roster then return linked end
+    local to, out = {}, {}
+    for id, m in pairs(roster) do to[id] = fromNote(roster, id, m) end
+    for id in pairs(roster) do
+        local seen, at = {}, id
+        while to[at] and not seen[at] do seen[at] = true; at = to[at] end
+        if to[at] then      -- went round in a circle: pick the main among those in it
+            local best, x = at, to[at]
+            while x ~= at do
+                if better(roster[x], roster[best], x, best) then best = x end
+                x = to[x]
+            end
+            at = best
+        end
+        out[id] = at
+    end
+    linked, linkedFor = out, roster
+    return out
+end
+function GC.ForgetLinks() linkedFor = nil end      -- after every roster scan, as notes may have changed
+
+function GC.MainOf(g, id) return links(g.roster)[id] or id end
+
+-- { [main id] = { ids of every character of that person, the main first, then by level } }, and how many people.
+function GC.People(g)
+    local out, n = {}, 0
+    for id, main in pairs(links(g.roster)) do
+        if not out[main] then out[main] = {}; n = n + 1 end
+        table.insert(out[main], id)
+    end
+    for main, ids in pairs(out) do
+        table.sort(ids, function(a, b)
+            if (a == main) ~= (b == main) then return a == main end
+            local x, y = g.roster[a], g.roster[b]
+            if (x.lvl or 0) ~= (y.lvl or 0) then return (x.lvl or 0) > (y.lvl or 0) end
+            return a < b
+        end)
+    end
+    return out, n
+end
+
+-- Which of someone's characters was on last.
+function GC.LastOn(g, ids)
+    local best
+    for _, id in ipairs(ids) do
+        local m = g.roster[id]
+        if not best or (m.online and not best.online) or (not best.online and not m.online and (m.seen or 0) > (best.seen or 0)) then best = m end
+    end
+    return best
+end
