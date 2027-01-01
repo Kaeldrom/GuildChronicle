@@ -1,17 +1,23 @@
 # Guild Chronicle
 
-A World of Warcraft: Forever addon that keeps a history of your guild. It adds one **Guild Chronicle** tab to the side of the Guild & Communities window, with three pages, and turns the window's **Roster** tab into a better member list:
+A World of Warcraft: Forever addon that keeps a history of your guild. It adds one **Guild Chronicle** tab to the side of the Guild & Communities window, with five pages, and turns the window's **Roster** tab into a better member list:
 
 - **Dashboard**: members, joins, departures, levels gained, active members and average level, with charts by day, level and class. Pick a period: since you were last on, 24 hours, 7 days or 30 days. **Who levelled up** lists everyone who gained levels, with a one-click gz in guild chat for one person or everyone.
 - **Activity**: a searchable log of joins, leaves, kicks, promotions, demotions, level-ups, note changes and message-of-the-day changes.
 - **Roster**: everyone in the guild, in the same columns as Blizzard's list plus their professions, one row per person with their alts folded underneath. Offline members are greyed out and show when they were last on. There are filters for each profession and for people away 14 days or more. Drag the column edges to resize them. Left click someone for Blizzard's member card, right click to whisper or invite. Officers can also right click to make them the **Guild Engineer**, **Guild Alchemist** and so on. The **Blizzard's roster** button brings back the original for promoting, removing and editing notes.
+- **PvP**: a sortable leaderboard of honorable kills, killing blows, deaths, K/D, battlegrounds and win %, for all time, this week or last week, with alts counted under their main. Click a player for their battlegrounds, duels and last twelve weeks. Guildmates without the addon are counted too if an officer uses Connect (see below): their numbers come from Blizzard's Armoury after they log out, from level 10. Killing blows in the open world need the addon.
+- **Enemies**: a wanted list shared with the guild, open to members without the addon through guild chat (`!wanted First Surname`, `!seen First Surname`), with a warning when one of them is nearby, sightings, map pins and the guild's score against them. Only wanted players are shared. Privately: who killed you, who you killed and who still owes you one, with charts of your fights, and a button to call for help. Open world only: the game hides names from addons in battlegrounds.
 - **Raid SP**: a simple points ledger for raid loot. Award the raid, charge a drop to a player, apply decay, undo mistakes, announce standings and export as text.
+
+## Settings
+
+Click the **cog** in the guild window, right click the minimap button, or type `/gch settings`. You can switch off any page or feature you don't use, and hide the minimap button.
 
 ## Good to know
 
 - The game doesn't give addons old guild history, so records build up from the day you install it. Changes made while you're offline are picked up at your next login where the roster or guild event log shows them.
 - Points are kept on your computer only. They aren't synced with other officers.
-- It only writes in chat when you click something that does so, such as gz, announcing standings or charging a drop.
+- It only writes in chat when you click something that does so, such as gz, posting the PvP top 5, announcing standings or charging a drop.
 
 ## Where professions come from
 
@@ -23,7 +29,7 @@ The newest of these is shown, and the tooltip says which:
 
 Addons can't reach the internet, so the Armoury arrives in one of two ways:
 
-- **Connect**, in [Guild Recruiter](https://github.com/Kaeldrom/GuildRecruiter), for guilds with a shared server. It also carries guild crafter titles, so officers never need to be online together.
+- **Connect**, in [Guild Recruiter](https://github.com/Kaeldrom/GuildRecruiter), for guilds with a shared server. It also carries weekly PvP scores and guild crafter titles, so officers never need to be online together.
 - **Your own small helper** on your PC ([Python 3](https://www.python.org/downloads/), Windows), described here. In the `GuildChronicle` folder run:
 
 `python tools/armoury.py setup`
@@ -34,7 +40,7 @@ It walks you through getting a free API key from Blizzard, then fetches your gui
 
 ## Mains and alts
 
-In chat, an alt's name is followed by their main's: `[Small Alt (Bigmain)]`. `/gch names off` turns that off.
+In chat, an alt's name is followed by their main's: `[Small Alt (Bigmain)]`. That includes the Chat tab of the guild window. `/gch names off` turns it off. The list on the right of that tab also keeps alts under their main; there's a setting for it.
 
 The Roster groups each person's characters under their main, going by the public guild notes. These all work: `Bigmain's Alt`, `alt of Bigmain`, `main: Bigmain`, or just `Bigmain` if the rank has "alt" in its name. If two members share a first name, write the full name. The main's own note shouldn't name another character as its main.
 
@@ -52,7 +58,12 @@ Only officers can choose them: the Guild Master, ranks with "officer" in the nam
 | Command | What it does |
 |---|---|
 | `/gch` or `/chronicle` | Open Guild Chronicle |
+| `/gch settings` | Open the settings |
+| `/gch minimap on` or `off` | Show or hide the minimap button |
 | `/gch roster` | Open the Roster |
+| `/gch enemies` | Open the Enemies page |
+| `/gch want <name>` or `unwant` | Put someone on the guild's wanted list, or your target if you leave the name out |
+| `!wanted`, `!unwanted`, `!seen` and a name, in guild chat | The same for members without the addon |
 | `/gch label <name>` | Rename the points (default SP) |
 | `/gch quality <0-5>` | Lowest loot quality recorded in raids (3 = rare, 4 = epic) |
 | `/gch levels all` or `milestones` | Which level-ups go in the activity log |

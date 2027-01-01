@@ -265,14 +265,20 @@ local function links(roster)
     linked, linkedFor = out, roster
     return out
 end
-function GC.ForgetLinks() linkedFor = nil end      -- after every roster scan, as notes may have changed
+local ids, idsFor
+function GC.ForgetLinks() linkedFor, idsFor = nil, nil end      -- after every roster scan, as notes may have changed
 
-function GC.MainOf(g, id) return links(g.roster)[id] or id end
+function GC.MainOf(g, id)
+    if not GC.S().groupAlts then return id end
+    return links(g.roster)[id] or id
+end
 
 -- { [main id] = { ids of every character of that person, the main first, then by level } }, and how many people.
 function GC.People(g)
     local out, n = {}, 0
+    local on = GC.S().groupAlts
     for id, main in pairs(links(g.roster)) do
+        if not on then main = id end
         if not out[main] then out[main] = {}; n = n + 1 end
         table.insert(out[main], id)
     end
@@ -298,15 +304,45 @@ function GC.LastOn(g, ids)
 end
 
 ---------------------------------------------------------------- the main's name in chat: [Arlen Shadowsmith (Kreptor)]
+function GC.Short1(name) return name:match("^%S+") or name end
+
+-- " (Kreptor)" for an alt, nothing for anyone else.
+function GC.MainTag(guid)
+    if not GC.Safe(guid) or type(guid) ~= "string" then return nil end
+    local g = GC.Guild()
+    if not g or not g.roster or not g.roster[guid] then return nil end
+    local main = links(g.roster)[guid] or guid      -- whether or not the roster groups them
+    if main == guid then return nil end
+    return " |cffaaaaaa(" .. GC.Short1(g.roster[main].name) .. ")|r"
+end
+
+-- The same in a line of the guild window's Chat tab, where the sender is a link with their name in it, or for a
+-- message from Discord one that says which message it is.
+function GC.ChatLine(line)
+    local g = GC.Guild()
+    if not g or not g.roster then return line end
+    if idsFor ~= g.roster then
+        ids, idsFor = {}, g.roster
+        for id, m in pairs(g.roster) do if m.name then ids[m.name] = id end end
+    end
+    line = line:gsub("(|HplayerCommunity:([^:|]+):[^|]*|h.-)(|h)", function(link, name, close)
+        local tag = GC.MainTag(ids[name])
+        return tag and link .. tag .. close or nil
+    end, 1)
+    if not (C_Club and C_Club.GetMessageInfo) then return line end
+    return (line:gsub("(|HdiscorduserCommunity:[^:|]*:[^:|]*:([^:|]+):([^:|]+):(%d+):(%d+)|h.-)(|h)", function(link, club, stream, epoch, pos, close)
+        local ok, msg = pcall(C_Club.GetMessageInfo, club, stream, { epoch = tonumber(epoch), position = tonumber(pos) })
+        local d = ok and msg and msg.author and msg.author.discordInfo
+        local tag = d and GC.Safe(d.lastOnlineGUID) and GC.MainTag(d.lastOnlineGUID)
+        return tag and link .. tag .. close or nil
+    end, 1))
+end
+
 function GC.ChatName(event, name, ...)
     if not GC.S().chatMains then return nil end
     local guid, discord = select(12, ...), select(15, ...)
     if type(discord) == "table" and GC.Safe(discord.lastOnlineGUID) and (discord.userID or 0) ~= 0 then guid = discord.lastOnlineGUID end
-    if not GC.Safe(guid) or type(guid) ~= "string" then return nil end
-    local g = GC.Guild()
-    if not g or not g.roster or not g.roster[guid] then return nil end
-    local main = GC.MainOf(g, guid)
-    if main == guid then return nil end
-    return name .. " |cffaaaaaa(" .. (g.roster[main].name:match("^%S+") or g.roster[main].name) .. ")|r"
+    local tag = GC.MainTag(guid)
+    return tag and name .. tag or nil
 end
 if ChatFrameUtil and ChatFrameUtil.AddSenderNameFilter then ChatFrameUtil.AddSenderNameFilter(GC.ChatName) end

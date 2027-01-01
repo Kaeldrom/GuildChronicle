@@ -1,9 +1,22 @@
 -- Guild Chronicle: guild history, member activity and a raid points (SP) ledger.
 local GC = {}
 GuildChronicle = GC
-GC.version = "2.3.0"
+GC.version = "3.0.0"
 
 GC.DEFAULTS = {
+    pageDash = true, pageActivity = true, pageLoot = true, pagePvp = true, pageHunt = true,      -- the pages behind our tab in the guild window
+    shareProfs = true,       -- send my professions to guildmates' addons
+    sharePvp = true,         -- send my kills to guildmates' addons
+    shareHunt = true,        -- swap the wanted list, and sightings of and scores against the players on it, with guildmates' addons
+    huntAlerts = true,       -- warn me when a wanted player is nearby
+    huntKillers = false,     -- and when anyone who has killed me is
+    huntSound = true,        -- with a sound
+    huntGuild = true,        -- tell me when guildmates see or kill them
+    huntTooltip = true,      -- our history with an enemy on their tooltip
+    groupAlts = true,        -- one roster row per person instead of per character
+    playStyles = false,      -- show Blizzard's Preferred Play Styles tab
+    showOffline = true,      -- offline members in our roster
+    chatList = true,         -- the names beside the guild chat: one per person
     chatMains = true,        -- show the main's name after an alt's in chat
     levels = "milestones",   -- "milestones" (every 10 + max level) or "all"
     minQuality = 4,          -- 4 = epic; lowest loot quality recorded in raids
@@ -117,6 +130,7 @@ function GC.Init()
     for k, v in pairs(GC.DEFAULTS) do
         if db.settings[k] == nil then db.settings[k] = v end
     end
+    db.settings.minimap = type(db.settings.minimap) == "table" and db.settings.minimap or { hide = false }      -- LibDBIcon's format
     db.guilds = db.guilds or {}
     GC.db = db
     return db
@@ -586,7 +600,7 @@ function GC.ParseLoot(msg)
 end
 
 function GC.OnLoot(msg)
-    if not (IsInRaid and IsInRaid()) then return end
+    if not GC.S().pageLoot or not (IsInRaid and IsInRaid()) then return end
     local who, link = GC.ParseLoot(msg)
     if not who or not link then return end
     local q = GC.Quality(link)
@@ -831,8 +845,7 @@ SlashCmdList.GUILDCHRONICLE = function(msg)
     elseif cmd == "roster" or cmd == "members" then
         if GC.UI then GC.UI.Open("members") end
     elseif cmd == "label" and rest ~= "" then
-        S.label = rest:sub(1, 12); GC.Print("Points are now called " .. S.label .. ".")
-        if GC.UI then GC.UI.Refresh() end
+        if GC.SetLabel then GC.SetLabel(rest) end
     elseif cmd == "quality" and tonumber(rest) then
         S.minQuality = math.max(0, math.min(5, tonumber(rest)))
         GC.Print("Recording raid loot of quality " .. S.minQuality .. " and up (3 = rare, 4 = epic).")
@@ -845,12 +858,20 @@ SlashCmdList.GUILDCHRONICLE = function(msg)
     elseif cmd == "names" and (rest == "on" or rest == "off") then
         S.chatMains = (rest == "on"); GC.Print("Main's name after alts in chat: " .. rest .. ".")
     elseif cmd == "playstyles" and (rest == "on" or rest == "off") then
-        S.playStyles = (rest == "on") or nil; GC.Print("Preferred Play Styles tab in the guild window: " .. rest .. ".")
+        S.playStyles = (rest == "on"); GC.Print("Preferred Play Styles tab in the guild window: " .. rest .. ".")
         if CommunitiesFrame and CommunitiesFrame:IsShown() then GC.Print("Reopen the guild window to see the change.") end
+    elseif cmd == "settings" or cmd == "options" or cmd == "config" then
+        if GC.OpenSettings then GC.OpenSettings() else GC.Print("Please close the game completely and start it again to get the settings page.") end
+    elseif cmd == "minimap" and (rest == "on" or rest == "off") then
+        if GC.SetSetting then GC.SetSetting("minimap", rest == "on") end
+    elseif cmd == "want" or cmd == "unwant" then
+        if GC.Want then GC.Want(rest ~= "" and rest or GC.UnitFull("target"), cmd == "want") end
+    elseif cmd == "enemies" or cmd == "hunt" then
+        if GC.UI then GC.UI.Open("hunt") end
     elseif cmd == "scan" then
         GC.RequestRoster(); GC.RequestEventLog(); GC.Print("Checking the roster and guild log...")
     else
-        GC.Print("/gch - open | /gch roster | /gch label <name> | /gch quality <0-5> | /gch levels all|milestones | "
+        GC.Print("/gch - open | /gch settings | /gch enemies | /gch want <name> | /gch unwant <name> | /gch roster | /gch minimap on|off | /gch label <name> | /gch quality <0-5> | /gch levels all|milestones | "
             .. "/gch summary on|off | /gch charges on|off | /gch names on|off | /gch playstyles on|off | /gch scan")
     end
 end

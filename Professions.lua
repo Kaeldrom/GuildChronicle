@@ -118,6 +118,8 @@ local function eachShared(fn)
     end
 end
 
+GC.EachShared = eachShared
+
 local arm, armFor, armOf, armShared
 local function fromFile(name)
     local data, shared = GuildChronicleArmoury, GuildSyncData
@@ -278,6 +280,8 @@ function GC.Designate(prof, id)
 end
 
 ---------------------------------------------------------------- talking to other copies
+-- K;... L;... and T;...                   kills: see Pvp.lua
+-- V;... R;... W;... and S;...             enemies: see Hunt.lua
 -- H;time                                 hello, tell me what you know (and Armoury news since then)
 -- P;id:rank:max:spec,...;id:rank:max,... my professions; my secondary skills
 -- D;prof~member id~name~time~by;...      the guild's crafters (only believed from officers)
@@ -306,6 +310,8 @@ function push(text, chan, target, sent)
     if not running then running = true; C_Timer.After(0, pump) end
 end
 
+GC.Push = push
+
 local function clean(s) return (tostring(s or ""):gsub("[;~:,|]", "")) end
 
 local function profText(list)
@@ -328,6 +334,7 @@ function GC.SendProfs(chan, target, onlyIfChanged)
     if not g or not list then return end
     local id = GC.FindMember(g, GC.Me())
     if id then setAddon(g, id, list, sec) end
+    if not GC.S().shareProfs then return end
     local text = "P;" .. profText(list) .. ";" .. profText(sec)
     if onlyIfChanged and text == lastSent then return end
     if chan == "GUILD" then lastSent = text end
@@ -409,7 +416,13 @@ function GC.OnAddonMessage(prefix, text, chan, sender)
             GC.SendProfs("WHISPER", sender)
             GC.SendCrafters("WHISPER", sender)
             GC.SendArmoury("WHISPER", sender, tonumber(rest) or 0)
+            if GC.SendKills then GC.SendKills("WHISPER", sender); GC.RelayKills(sender) end
+            if GC.SendHunt then GC.SendHunt("WHISPER", sender); GC.RelayHunt("WHISPER", sender) end
         end)
+    elseif kind == "K" or kind == "L" or kind == "T" then
+        if GC.OnKillMessage then GC.OnKillMessage(g, id, m, kind, rest) end
+    elseif kind == "V" or kind == "R" or kind == "W" or kind == "S" then
+        if GC.OnHuntMessage then GC.OnHuntMessage(g, id, m, kind, rest) end
     elseif kind == "A" then
         if not GC.OfficerRank(m.rank, m.ri) then return end
         local who, t, at, list, sec, ilvl, spec = rest:match("^([^~]+)~(%d+)~(%d+)~([^~]*)~([^~]*)~(%d*)~(.*)$")
@@ -482,7 +495,10 @@ local function hello()
     push("H;" .. string.format("%d", newest(g)), "GUILD")
     GC.SendProfs("GUILD")
     GC.SendCrafters("GUILD")
+    if GC.SendKills then GC.SendKills("GUILD") end
+    if GC.SendHunt then GC.SendHunt("GUILD"); GC.RelayHunt("GUILD") end
     GC.SendArmoury("GUILD", nil, g.armSent or 0, true)      -- whatever the helper fetched since last time
+    if GC.SendArmouryKills then GC.SendArmouryKills(g) end
     refresh()
 end
 
