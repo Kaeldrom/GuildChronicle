@@ -2,7 +2,7 @@
 -- The same file ships in every addon that uses it; the newest version wins and they share one set of tabs.
 -- A page covers the content area to the right of the guild list. Blizzard's own display modes and fields are
 -- never written to, which keeps the window untainted.
-local VERSION = 3
+local VERSION = 4
 GuildTabs = GuildTabs or { version = 0, pages = {} }
 local T = GuildTabs
 if T.version >= VERSION then return end
@@ -275,6 +275,7 @@ T.PageMixin = Page
 --         onTab = function(page) end,   -- once the side tab exists
 --         tabOff = function(key) end,   -- true: leave this sub-tab out
 --         off = function() end }        -- true: no side tab at all
+-- top = true puts the side tab above Blizzard's instead of below them.
 -- A page with covers = "RosterTab" has no side tab of its own: it takes the place of what that Blizzard tab shows.
 -- coverOff() returning true leaves Blizzard's version up, with a button (backLabel, onBack) to return to ours.
 function T.NewPage(def)
@@ -460,12 +461,22 @@ function T.Cover()
     end
 end
 
--- Runs after Blizzard lays out its own side tabs: ours go below the last one, and only for your guild.
+-- Blizzard's other side tabs hang from the Chat tab, so moving that one moves them all.
+local function hangChat(under)
+    local host, chat = T.host, T.host.ChatTab
+    if not chat or T.chatUnder == under then return end
+    T.chatUnder = under
+    chat:ClearAllPoints()
+    if under then chat:SetPoint("TOPLEFT", under, "BOTTOMLEFT", 0, -20)
+    else chat:SetPoint("TOPLEFT", host, "TOPRIGHT", 0, -36) end      -- where Blizzard has it
+end
+
+-- Runs after Blizzard lays out its own side tabs: ours go above the first or below the last, and only for your guild.
 function T.Place()
     local host = T.host
     local isGuild = host.GuildInfoTab and host.GuildInfoTab:IsShown()
     if not isGuild then T.Close() end
-    local last
+    local first, last
     for _, k in ipairs(SIDE_TABS) do if host[k] and host[k]:IsShown() then last = host[k] end end
     for _, p in ipairs(T.pages) do
         local b = p.sideTab
@@ -474,14 +485,21 @@ function T.Place()
             if off and T.current == p then T.Close() end
             if isGuild and not off then
                 b:ClearAllPoints()
-                b:SetPoint("TOPLEFT", last, "BOTTOMLEFT", 0, -20)
+                if not p.top then
+                    b:SetPoint("TOPLEFT", last, "BOTTOMLEFT", 0, -20)
+                    last = b
+                else
+                    if first then b:SetPoint("TOPLEFT", first, "BOTTOMLEFT", 0, -20)
+                    else b:SetPoint("TOPLEFT", host, "TOPRIGHT", 0, -36) end
+                    first = b
+                end
                 b:Show()
-                last = b
             else
                 b:Hide()
             end
         end
     end
+    hangChat(first)
     if T.current then uncheckBlizzard() end
     T.Cover()
 end

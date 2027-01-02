@@ -6,7 +6,7 @@ A World of Warcraft: Forever addon that keeps a history of your guild. It adds o
 - **Activity**: a searchable log of joins, leaves, kicks, promotions, demotions, level-ups, note changes and message-of-the-day changes.
 - **Roster**: everyone in the guild, in the same columns as Blizzard's list plus their professions, one row per person with their alts folded underneath. Offline members are greyed out and show when they were last on. There are filters for each profession and for people away 14 days or more. Drag the column edges to resize them. Left click someone for Blizzard's member card, right click to whisper or invite. Officers can also right click to make them the **Guild Engineer**, **Guild Alchemist** and so on. The **Blizzard's roster** button brings back the original for promoting, removing and editing notes.
 - **PvP**: a sortable leaderboard of honorable kills, killing blows, deaths, K/D, battlegrounds and win %, for all time, this week or last week, with alts counted under their main. Click a player for their battlegrounds, duels and last twelve weeks. Guildmates without the addon are counted too if an officer uses Connect (see below): their numbers come from Blizzard's Armoury after they log out, from level 10. Killing blows in the open world need the addon.
-- **Enemies**: a wanted list shared with the guild, open to members without the addon through guild chat (`!wanted First Surname`, `!seen First Surname`), with a warning when one of them is nearby, sightings, map pins and the guild's score against them. Only wanted players are shared. Privately: who killed you, who you killed and who still owes you one, with charts of your fights, and a button to call for help. Open world only: the game hides names from addons in battlegrounds.
+- **Bounties**: a wanted list shared with the guild, open to members without the addon through guild chat (`!wanted First Surname`, `!seen First Surname`), with a warning when one of them is nearby, sightings, map pins and the guild's score against them. Only wanted players are shared. Privately: who killed you, who you killed and who still owes you one, with charts of your fights, and a button to call for help. Open world only: the game hides names from addons in battlegrounds.
 - **Raid SP**: a simple points ledger for raid loot. Award the raid, charge a drop to a player, apply decay, undo mistakes, announce standings and export as text.
 
 ## Settings
@@ -40,7 +40,7 @@ It walks you through getting a free API key from Blizzard, then fetches your gui
 
 ## Mains and alts
 
-In chat, an alt's name is followed by their main's: `[Small Alt (Bigmain)]`. That includes the Chat tab of the guild window. `/gch names off` turns it off. The list on the right of that tab also keeps alts under their main; there's a setting for it.
+In chat, an alt's name is followed by their main's: `[Small Alt (Bigmain)]`. That includes the Chat tab of the guild window. `/gch names off` turns it off. The list on the right of that tab shows the character each person is on, or was last on, with their main's name in grey beside an alt; there's a setting for it.
 
 The Roster groups each person's characters under their main, going by the public guild notes. These all work: `Bigmain's Alt`, `alt of Bigmain`, `main: Bigmain`, or just `Bigmain` if the rank has "alt" in its name. If two members share a first name, write the full name. The main's own note shouldn't name another character as its main.
 
@@ -61,7 +61,7 @@ Only officers can choose them: the Guild Master, ranks with "officer" in the nam
 | `/gch settings` | Open the settings |
 | `/gch minimap on` or `off` | Show or hide the minimap button |
 | `/gch roster` | Open the Roster |
-| `/gch enemies` | Open the Enemies page |
+| `/gch bounties` | Open the Bounties page |
 | `/gch want <name>` or `unwant` | Put someone on the guild's wanted list, or your target if you leave the name out |
 | `!wanted`, `!unwanted`, `!seen` and a name, in guild chat | The same for members without the addon |
 | `/gch label <name>` | Rename the points (default SP) |

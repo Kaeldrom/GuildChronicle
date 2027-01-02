@@ -1,7 +1,7 @@
 -- Guild Chronicle's settings: a page under Options > AddOns, opened from the cog in the guild window, the minimap
 -- button, the game's add-on menu by the minimap, or /gch settings.
 local GC = GuildChronicle
-local ICON = "Interface\\Icons\\INV_Misc_Book_09"
+local ICON = "Interface\\AddOns\\GuildChronicle\\Icon"
 
 -- Settings changed: bring everything on screen up to date.
 function GC.ApplySettings()
@@ -19,23 +19,23 @@ local PAGE = {
     { "check", "pageActivity", "Activity", "The page with joins, departures, rank changes and level-ups. History is still kept while it's off, so there's no gap if you turn it back on." },
     { "check", "pageLoot", "Raid points", "The raid points page. While it's off, raid loot isn't recorded. Points you already have are kept." },
     { "check", "pagePvp", "PvP", "The page with everyone's kills, deaths and battlegrounds. While it's off, your kills aren't counted for the leaderboard." },
-    { "check", "pageHunt", "Enemies", "The page with the enemy players you've killed and who killed you, and the guild's wanted list. While it's off, none of that is recorded." },
+    { "check", "pageHunt", "Bounties", "The page with the enemy players you've killed and who killed you, and the guild's wanted list. While it's off, none of that is recorded." },
     { "check", "roster", "Guild Chronicle roster", "Show our member list in the Roster tab. Turn off for Blizzard's own." },
     { "check", "shareProfs", "Share my professions", "Tell guildmates who use Guild Chronicle what your profession skills are. Turning it off doesn't take back what they already have." },
     { "check", "sharePvp", "Share my kills", "Put your kills on the leaderboard of guildmates who use Guild Chronicle. Turning it off doesn't take back what they already have, and your totals on Blizzard's public Armoury can still be counted." },
-    { "head", "Enemies" },
+    { "head", "Bounties" },
     { "check", "huntAlerts", "Warn me about wanted players", "A message on your screen when someone on the wanted list is nearby. At most once every five minutes for each of them. Never in battlegrounds." },
     { "check", "huntKillers", "Warn me about anyone who has killed me", "The same for every player who has ever killed you, wanted or not. That can be a lot of people." },
     { "check", "huntSound", "With a sound", "Play the raid warning sound with those messages." },
     { "check", "huntGuild", "News from guildmates", "Tell you when a guildmate sees someone on the wanted list, adds someone to it, or kills one of them who has killed you. Only you see it." },
     { "check", "huntTooltip", "History on tooltips", "When you point at an enemy player: how often they killed you and you killed them, and whether they're wanted." },
-    { "check", "shareHunt", "Share enemies with the guild", "Swap the wanted list with guildmates who use Guild Chronicle, with sightings of the players on it and your score against them, and take in what anyone types in guild chat with !wanted, !unwanted and !seen. Only wanted players' whereabouts are sent, which shows where you are at that moment." },
+    { "check", "shareHunt", "Share bounties with the guild", "Swap the wanted list with guildmates who use Guild Chronicle, with sightings of the players on it and your score against them, and take in what anyone types in guild chat with !wanted, !unwanted and !seen. Only wanted players' whereabouts are sent, which shows where you are at that moment." },
     { "head", "Roster" },
     { "check", "groupAlts", "One row per person", "Keep alts under their main, going by the guild notes. Turn off for one row per character." },
     { "check", "playStyles", "Blizzard's Preferred Play Styles tab", "Show Blizzard's tab on the side of the guild window. Reopen the guild window to see the change." },
     { "head", "Chat" },
     { "check", "chatMains", "Main's name after alts", "In chat, an alt's name is followed by their main's: Small Alt (Bigmain). Also in the guild window's Chat tab." },
-    { "check", "chatList", "One name per person in the Chat tab", "In the guild window's Chat tab, the list on the right keeps alts under their main. Turn off for Blizzard's own list. Needs One row per person." },
+    { "check", "chatList", "Whose alt it is in the Chat tab's list", "In the guild window's Chat tab, the list on the right shows the character each person is on, with their main's name in grey beside an alt. Turn off for Blizzard's own list. Needs One row per person." },
     { "check", "loginSummary", "Summary when I log in", "A line in your chat about what happened in the guild while you were away. Only you see it." },
     { "drop", "levels", "Level-ups to log", "Which level-ups go in the Activity page.", { { "milestones", "Every 10 levels" }, { "all", "All of them" } } },
     { "head", "Raid points" },

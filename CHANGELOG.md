@@ -1,3 +1,12 @@
+## 3.1.0-beta1 - 2027-01-02
+
+**Close the game completely before updating**: it only notices new files after a restart.
+
+- **New icon**: the red and gold tome, on the guild window's tab, the minimap button and the add-on list.
+- **The Guild Chronicle tab is now at the top** of the guild window's side tabs, above Chat.
+- **Enemies is now called Bounties.** It works the same, and `/gch enemies` still opens it as well as `/gch bounties`.
+- **The Chat tab's list shows the character someone is on**, instead of their main with a + to open. If it's an alt, their main's name is in grey at the right of the row. People who are offline are shown as the character they were last on. Point at a name for the rest of their characters.
+
 ## 3.0.0 - 2027-01-01
 
 **Close the game completely before updating**: it only notices new files after a restart.

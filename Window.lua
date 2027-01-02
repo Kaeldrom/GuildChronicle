@@ -54,9 +54,9 @@ function UI.AddCog(p)
 end
 
 local page = T.NewPage({
-    name = "Guild Chronicle", frameName = "GuildChronicleFrame", order = 10,
-    icon = "Interface\\Icons\\INV_Misc_Book_09",
-    tabs = { { "dash", "Dashboard" }, { "activity", "Activity" }, { "pvp", "PvP" }, { "hunt", "Enemies" }, { "loot", "Raid SP" } },
+    name = "Guild Chronicle", frameName = "GuildChronicleFrame", order = 10, top = true,
+    icon = "Interface\\AddOns\\GuildChronicle\\Icon",
+    tabs = { { "dash", "Dashboard" }, { "activity", "Activity" }, { "pvp", "PvP" }, { "hunt", "Bounties" }, { "loot", "Raid SP" } },
     onShow = function() GC.RequestRoster(); GC.RequestEventLog() end,
     tabOff = function(key) return not GC.S()[PAGES[key]] end,
     off = function() return UI.AllOff() end,
@@ -519,7 +519,7 @@ local ONLINE_DOT = "|T" .. ONLINE .. ":12:12|t"
 -- Returns how much room the extras take.
 function UI.IndentName(r)
     local m = r.member
-    local by = m and (m.child and (r.slim and 22 or 10) or (r.slim and m.alts) and 14) or 0
+    local by = m and m.child and 10 or 0
     local lead, status = nil, nil
     if m then lead, status = UI.ClubInfo(m.id) end
     local left = by + (status and 16 or 0)
@@ -846,9 +846,8 @@ function UI.PlaceCard(r)
 end
 
 -- A row as in Blizzard's list: its background and highlight, 20 high, white 10 point text. Shared by the Roster and Chat tabs.
-local function memberRow(box, slim)
+local function memberRow(box)
     local r = CreateFrame("Button", nil, box)
-    r.slim = slim
     r:SetSize(LIST_W, 20)
     local bg = r:CreateTexture(nil, "BACKGROUND")
     bg:SetTexture("Interface\\GuildFrame\\GuildFrame")
@@ -887,14 +886,12 @@ local function memberRow(box, slim)
     elseif m.seen then tt:AddLine("Last seen " .. GC.Ago(m.seen), 0.8, 0.8, 0.8) end
     local g = GC.Guild()
     local main = GC.MainOf(g, m.id)
-    if main ~= m.id then tt:AddLine("Alt of " .. g.roster[main].name, 0.4, 0.8, 1)
-    else
-        for i, a in ipairs(GC.People(g)[main]) do
-            local x = g.roster[a]
-            if i > 1 then
-                tt:AddLine("Alt: " .. x.name .. " (" .. (x.lvl or "?") .. " " .. GC.ClassName(x.class) .. ")"
-                    .. (x.online and ", online " .. ONLINE_DOT or ""), 0.4, 0.8, 1)
-            end
+    if main ~= m.id then tt:AddLine("Alt of " .. g.roster[main].name, 0.4, 0.8, 1) end
+    for i, a in ipairs(GC.People(g)[main]) do
+        local x = g.roster[a]
+        if i > 1 and a ~= m.id then
+            tt:AddLine((main ~= m.id and "Other alt: " or "Alt: ") .. x.name .. " (" .. (x.lvl or "?") .. " " .. GC.ClassName(x.class) .. ")"
+                .. (x.online and ", online " .. ONLINE_DOT or ""), 0.4, 0.8, 1)
         end
     end
     profTip(tt, m)
@@ -1045,7 +1042,8 @@ function UI.BuildMembers(p)
 end
 
 ---------------------------------------------------------------- the Chat tab
--- The names down the right of the guild chat, one per person with their alts under the +, lying over Blizzard's list.
+-- The names down the right of the guild chat, lying over Blizzard's list: the character each person is on, or was last
+-- on, with their main's first name in grey at the right if it's an alt.
 -- Its position is read from theirs; nothing of theirs is changed.
 function UI.BuildChatList()
     local host = T.host
@@ -1059,13 +1057,20 @@ function UI.BuildChatList()
     marble(f, -8):SetAllPoints()
     local w, h = 139, 335
     local list = T.List(f, w + 18, math.floor(h / 20) + 1, function(box)
-        local r = memberRow(box, true)
-        r.nameX, r.nameW = 4, 130
-        r.fold:SetPoint("LEFT", r, "LEFT", 3, 0)
+        local r = memberRow(box)
+        r.nameX = 4
+        r.who = text(r, "GameFontDisableSmall", "RIGHT")
+        r.who:SetPoint("RIGHT", r, "RIGHT", -5, 0)
         return r
     end, function(r, m)
-        local on = m.last or m
-        fillName(r, m, m.name .. ((on.online and on.name ~= m.name) and " |cffaaaaaaon|r " .. ONLINE_DOT .. "|cffaaaaaa" .. onAlt(m, on) .. "|r" or ""))
+        local main = m.main ~= m.id and GC.Guild().roster[m.main]
+        local short = main and GC.Short1(main.name)
+        r.who:SetText(short and (short == GC.Short1(m.name) and "alt" or short) or "")      -- same first name: that says who it is
+        -- a long name is cut short rather than running into whose it is
+        local w = main and math.min(60, math.ceil(r.who:GetUnboundedStringWidth() or 60) + 1) or 0
+        r.who:SetWidth(math.max(1, w))
+        r.nameW = 130 - (main and w + 4 or 0)
+        fillName(r, m)
     end, "")
     UI.chatList = list
     list.rowW = w
@@ -1078,7 +1083,19 @@ end
 
 function UI.RefreshChatList()
     if not UI.chatFrame or not UI.chatFrame:IsShown() then return end
-    UI.chatList:SetData(UI.MemberData(GC.Guild(), { want = "all", search = "", sort = "online", offline = true }))
+    UI.chatList:SetData(UI.ChatPeople(GC.Guild()))
+end
+
+-- Every character that's online, and for people who aren't, the one they were last on.
+function UI.ChatPeople(g)
+    local out = {}
+    if not g or not g.roster then return out end
+    local people, last = GC.People(g), {}
+    for main, ids in pairs(people) do last[main] = GC.LastOn(g, ids) end
+    for _, m in ipairs(UI.MemberData(g, { want = "chars", search = "", sort = "online", offline = true })) do
+        if m.online or last[m.main] == g.roster[m.id] then out[#out + 1] = m end
+    end
+    return out
 end
 
 -- Runs whenever Blizzard lays out the window's tabs. Only for your own guild, on the Chat tab at full size.

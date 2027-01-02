@@ -1,9 +1,9 @@
 ## Interface: 16001
 ## Title: |cff66ddffGuild Chronicle|r
-## Notes: Keeps a history of your guild (joins, leaves, kicks, promotions, level-ups, notes, MOTD), a member activity view, a raid points (SP) loot tab, a PvP leaderboard and a hunting page with a wanted list. Adds a Guild Chronicle tab to the Guild & Communities window, with a dashboard. Also /gch.
+## Notes: Keeps a history of your guild (joins, leaves, kicks, promotions, level-ups, notes, MOTD), a member activity view, a raid points (SP) loot tab, a PvP leaderboard and a Bounties page with a wanted list. Adds a Guild Chronicle tab to the Guild & Communities window, with a dashboard. Also /gch.
 ## Author: Kaeldrom
-## Version: 3.0.0
-## IconTexture: Interface\Icons\INV_Misc_Book_09
+## Version: 3.1.0-beta1
+## IconTexture: Interface\AddOns\GuildChronicle\Icon
 ## AddonCompartmentFunc: GuildChronicle_MenuClick
 ## AddonCompartmentFuncOnEnter: GuildChronicle_MenuEnter
 ## AddonCompartmentFuncOnLeave: GuildChronicle_MenuLeave

@@ -1,7 +1,7 @@
 -- Guild Chronicle: guild history, member activity and a raid points (SP) ledger.
 local GC = {}
 GuildChronicle = GC
-GC.version = "3.0.0"
+GC.version = "3.1.0-beta1"
 
 GC.DEFAULTS = {
     pageDash = true, pageActivity = true, pageLoot = true, pagePvp = true, pageHunt = true,      -- the pages behind our tab in the guild window
@@ -16,7 +16,7 @@ GC.DEFAULTS = {
     groupAlts = true,        -- one roster row per person instead of per character
     playStyles = false,      -- show Blizzard's Preferred Play Styles tab
     showOffline = true,      -- offline members in our roster
-    chatList = true,         -- the names beside the guild chat: one per person
+    chatList = true,         -- the names beside the guild chat: who's on, and whose alt it is
     chatMains = true,        -- show the main's name after an alt's in chat
     levels = "milestones",   -- "milestones" (every 10 + max level) or "all"
     minQuality = 4,          -- 4 = epic; lowest loot quality recorded in raids
@@ -866,12 +866,12 @@ SlashCmdList.GUILDCHRONICLE = function(msg)
         if GC.SetSetting then GC.SetSetting("minimap", rest == "on") end
     elseif cmd == "want" or cmd == "unwant" then
         if GC.Want then GC.Want(rest ~= "" and rest or GC.UnitFull("target"), cmd == "want") end
-    elseif cmd == "enemies" or cmd == "hunt" then
+    elseif cmd == "bounties" or cmd == "enemies" or cmd == "hunt" then
         if GC.UI then GC.UI.Open("hunt") end
     elseif cmd == "scan" then
         GC.RequestRoster(); GC.RequestEventLog(); GC.Print("Checking the roster and guild log...")
     else
-        GC.Print("/gch - open | /gch settings | /gch enemies | /gch want <name> | /gch unwant <name> | /gch roster | /gch minimap on|off | /gch label <name> | /gch quality <0-5> | /gch levels all|milestones | "
+        GC.Print("/gch - open | /gch settings | /gch bounties | /gch want <name> | /gch unwant <name> | /gch roster | /gch minimap on|off | /gch label <name> | /gch quality <0-5> | /gch levels all|milestones | "
             .. "/gch summary on|off | /gch charges on|off | /gch names on|off | /gch playstyles on|off | /gch scan")
     end
 end
